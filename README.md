@@ -1,0 +1,51 @@
+# Card Scanner
+
+Scan a Pokémon card with your phone's camera and see its current market price.
+
+- Live camera with a card-shaped guide box. Scanning starts automatically once the card's number and name are readable.
+- Text is read on your phone with Tesseract.js, which is free and keeps your photos private.
+- Prices come from TCGdex: TCGplayer (USD) and Cardmarket (EUR). The app also links to TCGplayer, eBay sold listings, PriceCharting and Cardmarket so you can check recent sales.
+- Your collection is saved in your phone's browser. Use **Copy backup** now and then to keep a copy.
+- You can add it to your home screen, and it opens like an app.
+
+There's no server, no account and no API key. It's a plain static website.
+
+## Put it online for free
+
+The camera only works on a secure (https) site. All three options below are free and give you one.
+
+### Option A: Netlify Drop (easiest, needs a computer)
+1. Unzip `card-scanner.zip`.
+2. Go to https://app.netlify.com/drop.
+3. Drag the unzipped `card-scanner` folder onto the page.
+4. You'll get a link like `https://something-random.netlify.app`. Create a free account to keep it permanently, and rename it under *Site settings → Change site name*.
+
+### Option B: GitHub Pages (works from a phone)
+1. Create a free account at https://github.com and make a new **public** repository, for example `card-scanner`.
+2. Tap **Add file → Upload files** and upload every file from the unzipped folder: `index.html`, `app.js`, `style.css`, `manifest.webmanifest` and the three `.png` icons. On an iPhone, open the zip in the Files app to unzip it first.
+3. In the repo, go to **Settings → Pages**. Under *Branch* choose `main` and `/ (root)`, then save.
+4. After a minute or two, the site is live at `https://YOUR-USERNAME.github.io/card-scanner/`.
+
+### Option C: Cloudflare Pages
+Go to https://pages.cloudflare.com, then *Create a project → Direct upload*, and upload the folder.
+
+## Install it on your phone
+- **iPhone (Safari):** open the link, tap Share, then **Add to Home Screen**.
+- **Android (Chrome):** open the link, tap ⋮, then **Add to Home screen** or **Install app**.
+
+Allow camera access the first time you scan.
+
+## Scanning tips
+- Use good, even light. Tilt the card slightly if there's glare, or turn on the flashlight button (Android Chrome).
+- Fill the guide box with the card. The small number at the bottom (like `199/165`) has to be sharp.
+- If a card won't scan, for example a Japanese card, an energy card or a badly worn one, use **Or type it in** on the home screen.
+
+## Change things
+- `app.js`: all the logic. The pure functions at the top (`parseNumber`, `nameWords`, …) handle reading the card text.
+- `style.css`: colors and layout. The brand colors are `--red` and `--sun` at the top.
+- To test on a computer, run `python3 -m http.server` in the folder and open http://localhost:8000. Browsers allow the camera on `localhost`.
+
+## Known limits
+- TCGdex prices update about hourly (TCGplayer) to daily (Cardmarket). They're for ungraded cards only.
+- Japanese and other non-English cards aren't scanned yet. TCGdex has Japanese data, so this can be added.
+- Prices are estimates. Check recent sales before buying or selling.

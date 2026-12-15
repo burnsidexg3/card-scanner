@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Card Scanner</title>
+<meta name="description" content="Scan a Pokémon card with your phone camera and see its current market value.">
+<meta name="theme-color" content="#d7262e">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Card Scanner">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;600;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<!-- HOME -->
+<main id="home">
+  <header class="hero">
+    <div class="wrap">
+      <h1>Card Scanner</h1>
+      <p>Point your camera at a Pokémon card. It reads the name and number and shows the current market price.</p>
+      <button id="startScan" class="btn sun big">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="4"/></svg>
+        Start scanning
+      </button>
+    </div>
+  </header>
+
+  <section class="wrap panel" id="searchPanel">
+    <h2>Or type it in</h2>
+    <form id="searchForm" class="row">
+      <div class="field grow"><label for="qName">Card name</label><input id="qName" placeholder="Charizard" autocomplete="off" required></div>
+      <div class="field"><label for="qNum">Number (optional)</label><input id="qNum" placeholder="4/102" autocomplete="off"></div>
+      <button class="btn red" type="submit">Search</button>
+    </form>
+    <p id="searchMsg" class="muted"></p>
+    <div id="searchResults" class="picker"></div>
+  </section>
+
+  <section class="wrap" id="collection">
+    <div class="colhead">
+      <h2>My collection</h2>
+      <div class="totals"><span id="cCount" class="muted">0 cards</span><strong id="cTotal">$0.00</strong></div>
+    </div>
+    <div class="row tools">
+      <button id="refreshAll" class="btn ghost">Update all prices</button>
+      <button id="exportCol" class="btn ghost">Copy backup</button>
+      <button id="importCol" class="btn ghost">Restore backup</button>
+    </div>
+    <p id="colMsg" class="muted"></p>
+    <ul id="items" class="items"></ul>
+    <p id="cEmpty" class="muted empty">Cards you save show up here with their latest price. Your collection is stored in this browser on this phone.</p>
+  </section>
+
+  <footer class="wrap muted small">
+    Card data and prices from <a href="https://tcgdex.dev" target="_blank" rel="noopener">TCGdex</a> (TCGplayer and Cardmarket). Prices are estimates; check recent sales before buying or selling. Not affiliated with Nintendo, The Pokémon Company or any marketplace.
+  </footer>
+</main>
+
+<!-- CAMERA -->
+<section id="camera" hidden aria-label="Card scanner camera">
+  <video id="video" playsinline muted autoplay></video>
+  <canvas id="freeze" hidden></canvas>
+  <div id="guide" class="guide searching">
+    <i class="c tl"></i><i class="c tr"></i><i class="c bl"></i><i class="c br"></i>
+    <i class="sweep"></i>
+  </div>
+  <div class="camtop">
+    <button id="closeCam" class="iconbtn" aria-label="Close camera">✕</button>
+    <button id="torch" class="iconbtn" aria-label="Flashlight" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 2h10l-2 6v12a2 2 0 0 1-2 2h-2a2 2 0 0 1-2-2V8z"/></svg>
+    </button>
+  </div>
+  <div class="cambottom">
+    <p id="camStatus" aria-live="polite">Starting camera…</p>
+    <p id="camRead" class="small"></p>
+    <div id="camPicker" class="picker dark"></div>
+  </div>
+</section>
+
+<!-- RESULT -->
+<section id="result" hidden>
+  <div class="wrap">
+    <div class="row topbar">
+      <button id="backHome" class="btn ghost">← Back</button>
+      <button id="scanAgain" class="btn red">Scan another</button>
+    </div>
+    <div class="resultgrid">
+      <div class="cardimg"><img id="rImg" alt=""></div>
+      <div>
+        <h2 id="rName"></h2>
+        <p id="rMeta" class="muted"></p>
+        <div class="value">
+          <span class="muted small" id="rValLabel">TCGplayer market price</span>
+          <strong id="rVal"></strong>
+          <span id="rRange" class="muted small"></span>
+        </div>
+        <div id="rVariants" class="chips" role="group" aria-label="Card version"></div>
+        <button id="saveCard" class="btn sun">Save to collection</button>
+        <span id="saveMsg" class="muted small"></span>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h3>Prices</h3>
+      <table class="prices"><tbody id="rTable"></tbody></table>
+      <p id="rUpdated" class="muted small"></p>
+    </div>
+
+    <div class="panel">
+      <h3>Check recent sales</h3>
+      <div class="links" id="rLinks"></div>
+      <p class="muted small">Graded cards (PSA, CGC, BGS) sell for very different prices. Use eBay sold listings and PriceCharting for those.</p>
+    </div>
+    <p class="muted small" id="rNotRight">Wrong card? <button class="linkbtn" id="wrongCard">Search for it instead</button></p>
+  </div>
+</section>
+
+<div id="toast" role="status" hidden></div>
+
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
