@@ -61,8 +61,8 @@ async function setCards(id) {
     }
   }
   await Promise.all([worker(), worker(), worker()]);
-  // Only list sets that have a snapshot, so the drop-down never offers one that can't load.
-  sets = sets.filter(s => fs.existsSync(path.join(OUT, 'top', s.id + '.json')));
+  // Only list sets that have priced cards, so the drop-down never offers an empty one (brand-new sets have no prices yet).
+  sets = sets.filter(s => { try { return JSON.parse(fs.readFileSync(path.join(OUT, 'top', s.id + '.json'), 'utf8')).cards.length > 0; } catch (e) { return false; } });
   fs.writeFileSync(path.join(OUT, 'sets.json'), JSON.stringify({ updated: new Date().toISOString(), sets }));
   console.log(`Done. ${sets.length} sets listed.${failed.length ? ' Failed: ' + failed.join(', ') : ''}`);
   if (failed.length && !only.length && failed.length > todo.length / 4) process.exit(1);

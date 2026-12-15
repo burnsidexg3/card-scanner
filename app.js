@@ -419,6 +419,7 @@ if (typeof document !== 'undefined') {
       if (view === 'collection') renderCol();
     }
     window.scrollTo(0, 0);
+    document.querySelectorAll('.tabview').forEach(v => { v.scrollTop = 0; });
   }
   const shortDate = d => { const t = d ? new Date(String(d).slice(0, 10) + 'T12:00:00') : null; return t && !isNaN(t) ? t.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : ''; };
 
@@ -504,7 +505,7 @@ if (typeof document !== 'undefined') {
   async function setTop(st, onLive) {
     try {
       const snap = await getJSON(`data/top/${encodeURIComponent(st.id)}.json`, 10000);
-      if (snap && snap.cards && snap.cards.length) return { cards: snap.cards, updated: snap.updated, live: false };
+      if (snap && snap.cards) return { cards: snap.cards, updated: snap.updated, live: false };   // an empty list means no prices are published for the set yet
     } catch (e) {}
     if (onLive) onLive();
     return { cards: await setCards(st.id), updated: '', live: true };
@@ -1425,7 +1426,7 @@ if (typeof document !== 'undefined') {
     try {
       const r = await setTop(st, () => { if (mine === setToken) out.innerHTML = spinner(`Loading ${esc(st.name)} live — this can take a few seconds…`); });
       if (mine !== setToken) return;
-      if (!r.cards.length) { out.innerHTML = ''; msg.textContent = 'That set has no cards listed.'; return; }
+      if (!r.cards.length) { out.innerHTML = ''; msg.textContent = `No prices have been published for ${st.name} yet — try again in a few days.`; return; }
       topSet = { name: st.name, cards: r.cards, updated: r.updated }; renderTop();
     } catch (err) { if (mine === setToken) { out.innerHTML = ''; msg.textContent = 'Couldn’t load that set (the price service may be busy). Pick it again in a moment.'; } }
   }
