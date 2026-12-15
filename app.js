@@ -82,7 +82,14 @@ function cleanVariants(list) {
 // One card shape for both sources.
 function fromTcgdex(c) {
   if (!c) return null;
-  const tp = c.pricing && c.pricing.tcgplayer, cm = c.pricing && c.pricing.cardmarket;
+  // TCGdex now puts prices in variants_detailed[].pricing; merge them (old top-level pricing still works).
+  const pr = { tcgplayer: c.pricing && c.pricing.tcgplayer ? { ...c.pricing.tcgplayer } : null, cardmarket: c.pricing && c.pricing.cardmarket ? { ...c.pricing.cardmarket } : null };
+  for (const d of Array.isArray(c.variants_detailed) ? c.variants_detailed : []) {
+    const p = d && d.pricing; if (!p) continue;
+    if (p.tcgplayer) { pr.tcgplayer = pr.tcgplayer || {}; for (const [k, v] of Object.entries(p.tcgplayer)) if (pr.tcgplayer[k] == null) pr.tcgplayer[k] = v; }
+    if (p.cardmarket && !pr.cardmarket) pr.cardmarket = { ...p.cardmarket };
+  }
+  const tp = pr.tcgplayer, cm = pr.cardmarket;
   const cc = (c.set && c.set.cardCount) || {};
   return {
     name: c.name || '', number: c.localId || '', total: cc.official || cc.total || '',
