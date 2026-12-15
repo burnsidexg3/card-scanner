@@ -664,7 +664,6 @@ if (typeof document !== 'undefined') {
     const v = $('#video');
     v.srcObject = stream;
     try { await v.play(); } catch (e) {}
-    v.classList.add('live');   // fade the picture in instead of cutting from black
     const track = stream.getVideoTracks()[0];
     try {
       const caps = track.getCapabilities ? track.getCapabilities() : {};
@@ -674,8 +673,16 @@ if (typeof document !== 'undefined') {
       $('#torch').hidden = !caps.torch;
     } catch (e) {}
 
+    // The camera needs about a second to switch to full size and finish focusing, and those warm-up frames look like flashes.
+    // Keep the screen black ("Starting camera…") until it has settled, then fade the sharp picture in.
+    await new Promise(res => {
+      let done = false; const fin = () => { if (!done) { done = true; res(); } };
+      if (v.requestVideoFrameCallback) v.requestVideoFrameCallback(() => setTimeout(fin, 900));
+      setTimeout(fin, 2200);   // never wait longer than this
+    });
+    if (!stream) return;
+    v.classList.add('live');
     camStatus('Loading the text reader…', 'First time only, takes a few seconds');
-    await new Promise(r => setTimeout(r, 500));   // let the picture settle before the text reader starts working
     try { await getWorker(); } catch (e) { camStatus('Couldn’t load the text reader.', e.message || '', false); return; }
     if (!stream) return;
     tcgdexSets().catch(() => {});
