@@ -72,7 +72,8 @@ svg{flex:none}
 .hero .wrap{display:flex;flex-direction:column;gap:16px}
 .topbar{display:flex;align-items:center;justify-content:space-between;gap:10px}
 .brand{display:flex;align-items:center;gap:9px;font-family:'Space Grotesk',sans-serif;font-weight:700;font-size:21px;line-height:1}
-.hero p.bsub{margin:-12px 0 0 35px;font-size:13px;font-weight:500;letter-spacing:.01em;color:#f8dfe3}
+.hero p.bsub{margin:-12px 0 0 39px;font-size:13px;font-weight:500;letter-spacing:.01em;color:#f8dfe3}
+.brand .logo{margin:-4px 0 -4px -4px}
 .topctl{display:flex;align-items:center;gap:8px}
 #themeBtn .sun{display:none}
 #themeBtn[aria-pressed=true] .sun{display:block}
