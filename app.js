@@ -406,8 +406,35 @@ function preferredImage(src) {
   return m ? `https://images.scrydex.com/pokemon/${m[1]}-${m[2]}/${m[3] ? 'large' : 'small'}` : src;
 }
 
+// Fuzzy name matching, for when only the card's name could be read (and maybe misread: "Charizrd").
+function editDistance(a, b) {
+  const m = a.length, n = b.length;
+  if (!m || !n) return Math.max(m, n);
+  let prev = Array.from({ length: n + 1 }, (_, j) => j);
+  for (let i = 1; i <= m; i++) {
+    const cur = [i];
+    for (let j = 1; j <= n; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    prev = cur;
+  }
+  return prev[n];
+}
+// 0..1: how closely any word read from the card matches any word in the card's name.
+function nameScore(cardName, words) {
+  const toks = String(cardName || '').toLowerCase().split(/[^a-zà-ÿ]+/).filter(t => t.length > 1);
+  let best = 0;
+  for (const w0 of words || []) {
+    const w = String(w0).toLowerCase();
+    for (const t of toks) best = Math.max(best, 1 - editDistance(w, t) / Math.max(w.length, t.length));
+  }
+  return best;
+}
+// Most likely cards first; cards whose name is too different from what was read are dropped.
+function rankByName(cards, words, min = 0.6) {
+  return (cards || []).map(c => ({ c, s: nameScore(c.name, words) })).filter(x => x.s >= min).sort((a, b) => b.s - a.s).map(x => x.c);
+}
+
 if (typeof module !== 'undefined') {
-  module.exports = { imageAlternates, preferredImage, splitQuery,  topPrice, topCards, cleanDigits, parseNumber, numberVariants, bareNumber, nameWords, variantName, fromTcgdex, fromPtcg,
+  module.exports = { editDistance, nameScore, rankByName, imageAlternates, preferredImage, splitQuery,  topPrice, topCards, cleanDigits, parseNumber, numberVariants, bareNumber, nameWords, variantName, fromTcgdex, fromPtcg,
     mergeCards, matchNumber, matchName, ptcgQuery, cardKey, regionFromLangs, cmList, condValue, unitValue, qtyOf, condOf, toCsv,
     parseSetCodes, narrowBySet, adaptiveBinarize, sharpness, tallyVote, parseSlabLabel, narrowBySetName };
 }
@@ -728,7 +755,8 @@ if (typeof document !== 'undefined') {
       const r = await readFrame(force);
       if (scanning) {
         if (r) await (r.slab ? handleSlab(r, force) : handleRead(r, force));
-        else if (force) camStatus('Still can’t read the number', 'Try more light, less glare, a steadier hand — or tap “Type it in”');
+        else if (force) { if (!(await nameGuess())) camStatus('Still can’t read the number', 'Try more light, less glare, a steadier hand — or tap “Type it in”'); }
+        else if (Date.now() - startedAt > 8000 && Date.now() - nameTryAt > 4000 && (nameTryAt = Date.now()) && await nameGuess()) { /* showing guesses */ }
         else if (Date.now() - startedAt > 12000) camStatus('Can’t read the number yet', 'Move closer so the card fills the box, add light, avoid glare — or tap “Read now” or “Type it in”');
       }
     } catch (e) { console.warn(e); }
@@ -903,6 +931,23 @@ if (typeof document !== 'undefined') {
     return nameWords(await ocr(top, '6', ''));
   }
 
+  // When the number can't be read, try the name along the top of the card and offer the likely matches as pictures to tap.
+  let nameTryAt = 0;
+  async function nameGuess() {
+    const r = guideInVideo(); if (!r) return false;
+    const words = await readName(r);
+    if (!words.length || !scanning) return false;
+    camStatus('Reading the name…', words.join(' '));
+    let cards = [];
+    try {
+      cards = await lookup(null, words, scanLang());
+      if (!cards.length && words[0].length >= 5) cards = await lookup(null, [words[0].slice(0, 4)], scanLang());   // a misread letter: search the start of the name
+    } catch (e) { return false; }
+    cards = rankByName(cards, words).slice(0, 12);
+    if (!scanning || !cards.length) return false;
+    await present(cards, `“${words.join(' ')}”`, 'Best guess from the name');
+    return true;
+  }
   async function handleRead({ ni, r }, force) {
     const label = ni.total ? `${ni.num}/${ni.total}` : ni.num;
     // Need the same number twice within a few seconds so one misread can't pick the wrong card (Read now skips this).
@@ -964,6 +1009,7 @@ if (typeof document !== 'undefined') {
     } else {
       camStatus('Which one is yours?', `${cards.length} cards match ${what}`, false);
       renderPicker($('#camPicker'), cards, c => { closeCamera(); showResult(c, undefined, true); });
+      $('#camPicker').innerHTML += '<button type="button" id="camPickNo" class="pickno">None of these — keep scanning</button>';
     }
   }
 
@@ -985,7 +1031,7 @@ if (typeof document !== 'undefined') {
     foundCard = null; camMode(false); $('#freeze').hidden = true; $('#camPicker').innerHTML = '';
     $('#camType').hidden = false; $('#camShot').hidden = false;
     setGuide('searching'); setSteps(0); camStatus('Fit the card inside the box', 'Looking for the card number…');
-    if (stream) { scanning = true; votes = []; forceRead = false; startedAt = Date.now(); loop(); }
+    if (stream) { scanning = true; votes = []; forceRead = false; startedAt = Date.now(); nameTryAt = Date.now(); loop(); }
   }
 
   function freezeFrame() {
@@ -999,7 +1045,7 @@ if (typeof document !== 'undefined') {
   /* ---------- Picker ---------- */
   function renderPicker(el, cards, onPick) {
     el.innerHTML = cards.map((c, i) => `<button type="button" data-i="${i}">
-      <img src="${esc(c.thumb)}" alt="" loading="lazy">
+      ${img(c.thumb, '')}
       <b>${esc(c.name)}</b>${c.lang && c.lang !== 'en' ? `<i class="lang">${esc(LANG_NAMES[c.lang] || c.lang)}</i> ` : ''}${esc(c.setName)}${c.number ? ' · #' + esc(c.number) + (c.total ? '/' + esc(c.total) : '') : ''}</button>`).join('');
     el.onclick = e => { const b = e.target.closest('button[data-i]'); if (b) onPick(cards[+b.dataset.i]); };
   }
@@ -1550,6 +1596,7 @@ if (typeof document !== 'undefined') {
   /* ---------- Wiring ---------- */
   $('#fSee').addEventListener('click', () => { const c = foundCard; if (!c) return; closeCamera(); showResult(c, undefined, true); });
   $('#fNot').addEventListener('click', resumeScan);
+  $('#camPicker').addEventListener('click', e => { if (e.target.closest && e.target.closest('#camPickNo')) resumeScan(); });
   $('#rCond').addEventListener('click', e => { const b = e.target.closest('button[data-c]'); if (!b) return; rCond = b.dataset.c; paintYours(); });
   $('#rLess').addEventListener('click', () => { rQty = Math.max(1, rQty - 1); paintYours(); });
   $('#rMore').addEventListener('click', () => { rQty = Math.min(999, rQty + 1); paintYours(); });

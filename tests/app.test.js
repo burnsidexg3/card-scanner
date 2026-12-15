@@ -246,3 +246,13 @@ test('imageAlternates gives other hosts for the same art', () => {
     ['https://assets.tcgdex.net/en/me/me03/001/high.webp', 'https://assets.tcgdex.net/en/me/me03/001/low.png']);
   assert.deepEqual(A.imageAlternates('https://example.com/x.png'), []);
 });
+
+test('rankByName finds the card even when a letter was misread', () => {
+  const cards = [{ name: 'Pikachu' }, { name: 'Charizard ex' }, { name: 'Charmander' }, { name: 'Squirtle' }];
+  assert.equal(A.editDistance('charizrd', 'charizard'), 1);
+  const r = A.rankByName(cards, ['Charizrd']);
+  assert.equal(r[0].name, 'Charizard ex');
+  assert.ok(!r.some(c => c.name === 'Squirtle'));
+  assert.deepEqual(A.rankByName(cards, ['Zzzzzz']), []);
+  assert.equal(A.nameScore('Mega Charizard X ex', ['Charizard']), 1);
+});
