@@ -256,3 +256,19 @@ test('rankByName finds the card even when a letter was misread', () => {
   assert.deepEqual(A.rankByName(cards, ['Zzzzzz']), []);
   assert.equal(A.nameScore('Mega Charizard X ex', ['Charizard']), 1);
 });
+
+test('describeCard + matchArt find the same picture even when brighter, and not a different one', () => {
+  const W = A.ART_W, H = A.ART_H;
+  const make = f => { const p = new Uint8ClampedArray(W * H * 4); for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const i = (y * W + x) * 4, [r, g, b] = f(x, y); p[i] = r; p[i + 1] = g; p[i + 2] = b; p[i + 3] = 255; } return p; };
+  const cards = [
+    make((x, y) => [x * 2, y * 2, 90]), make((x, y) => [200 - x, 40, y * 2]), make((x, y) => [(x * y) % 255, 120, 30]),
+    make((x, y) => [Math.abs(x - 48) * 4, Math.abs(y - 64) * 3, 200]), make((x, y) => [y > 64 ? 220 : 20, x > 48 ? 220 : 20, 100])
+  ];
+  const vecs = new Int8Array(cards.length * A.ART_DIM);
+  cards.forEach((c, i) => vecs.set(A.describeCard(c), i * A.ART_DIM));
+  const idx = A.artIndex(vecs);
+  const bright = make((x, y) => { const [r, g, b] = [200 - x, 40, y * 2]; return [Math.min(255, r * 0.7 + 60), Math.min(255, g * 0.7 + 60), Math.min(255, b * 0.7 + 60)]; });
+  const r = A.matchArt(idx, A.describeCard(bright), 3);
+  assert.equal(r[0].i, 1);
+  assert.ok(r[0].score > r[1].score);
+});

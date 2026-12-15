@@ -1,0 +1,31 @@
+name: Build artwork index
+
+# Downloads every card's picture and builds the index the camera uses to recognise a card by its artwork.
+# Heavy (about 1 GB of pictures the first time, only new cards afterwards), so it runs here and not on anyone's computer.
+on:
+  schedule:
+    - cron: '41 4 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-save sharp
+      - run: node scripts/build-index.js
+      - name: Accuracy self-test (simulated phone photos)
+        run: node scripts/art-selftest.js 400
+      - name: Commit changes
+        run: |
+          git config user.name "cardside-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/art
+          git diff --staged --quiet || (git commit -m "Refresh artwork index" && git pull --rebase && git push)

@@ -1,7 +1,7 @@
 'use strict';
 /* Offline support: keep the app itself and the text-reader files so the page opens without a connection.
    Price lookups always go to the network (stale prices would be misleading), so they are never cached. */
-const VERSION = 'v26';
+const VERSION = 'v27';
 const SHELL = `card-scanner-shell-${VERSION}`;
 const LIBS = `card-scanner-libs-${VERSION}`;
 const FILES = ['./', 'index.html', 'app.js', 'style.css', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png', 'icon-maskable-512.png', 'favicon-32.png'];
@@ -23,6 +23,11 @@ self.addEventListener('fetch', e => {
   const url = new URL(req.url);
 
   // The Top 10 data changes daily: ask the network first so it's always current, and use the saved copy only when offline.
+  // The artwork index is big and changes rarely: it is requested as index.bin?v=<hash>, so a saved copy is always the right one.
+  if (url.origin === self.location.origin && /\/data\/art\/index\.bin$/.test(url.pathname)) {
+    e.respondWith(caches.open(SHELL).then(async c => (await c.match(req)) || fetch(req).then(res => { if (res && res.ok) c.put(req, res.clone()); return res; })));
+    return;
+  }
   if (url.origin === self.location.origin && /\/data\//.test(url.pathname)) {
     e.respondWith(fetch(req).then(res => {
       if (res && res.ok) { const copy = res.clone(); caches.open(SHELL).then(c => c.put(req, copy)); }

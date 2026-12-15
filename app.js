@@ -433,8 +433,64 @@ function rankByName(cards, words, min = 0.6) {
   return (cards || []).map(c => ({ c, s: nameScore(c.name, words) })).filter(x => x.s >= min).sort((a, b) => b.s - a.s).map(x => x.c);
 }
 
+// ---- Picture matching -------------------------------------------------------------------------------------------
+// A card image (96x128 RGBA) is boiled down to a small "look" vector: a 12x16 grid of brightness plus a 3x4 grid of colour,
+// each normalised so lighting and exposure matter little. The same function indexes the ~20k cards (scripts/build-index.js)
+// and describes the phone's camera frame, so the two can be compared with a simple correlation.
+const ART_W = 96, ART_H = 128, ART_GX = 12, ART_GY = 16, ART_CX = 3, ART_CY = 4, ART_DIM = ART_GX * ART_GY + 2 * ART_CX * ART_CY;
+function zscore(a) {
+  let m = 0; for (const v of a) m += v; m /= a.length;
+  let s = 0; for (const v of a) s += (v - m) * (v - m);
+  s = Math.sqrt(s / a.length) || 1;
+  return a.map(v => (v - m) / s);
+}
+function describeCard(rgba, w = ART_W, h = ART_H) {
+  const mx = Math.round(w * 0.05), my = Math.round(h * 0.04);   // skip the outermost edge, where the background creeps in
+  const x0 = mx, x1 = w - mx, y0 = my, y1 = h - my;
+  const grid = (gx, gy, f) => {
+    const out = new Array(gx * gy).fill(0), cnt = new Array(gx * gy).fill(0);
+    for (let y = y0; y < y1; y++) {
+      const cy = Math.min(gy - 1, Math.floor((y - y0) * gy / (y1 - y0)));
+      for (let x = x0; x < x1; x++) {
+        const cx = Math.min(gx - 1, Math.floor((x - x0) * gx / (x1 - x0))), i = (y * w + x) * 4, k = cy * gx + cx;
+        out[k] += f(rgba[i], rgba[i + 1], rgba[i + 2]); cnt[k]++;
+      }
+    }
+    return out.map((v, k) => v / (cnt[k] || 1));
+  };
+  const g = zscore(grid(ART_GX, ART_GY, (r, gg, b) => 0.299 * r + 0.587 * gg + 0.114 * b));
+  const c1 = zscore(grid(ART_CX, ART_CY, (r, gg, b) => r - gg)), c2 = zscore(grid(ART_CX, ART_CY, (r, gg, b) => b - (r + gg) / 2));
+  const v = new Int8Array(ART_DIM);
+  const put = (arr, off, k) => arr.forEach((z, i) => { v[off + i] = Math.max(-127, Math.min(127, Math.round(z * k))); });
+  put(g, 0, 32); put(c1, g.length, 20); put(c2, g.length + c1.length, 20);
+  return v;
+}
+// idx: { vecs: Int8Array(n*ART_DIM), norms: Float32Array(n) }. Returns the best n as [{ i, score }] (score is -1..1).
+function artIndex(vecs) {
+  const n = Math.floor(vecs.length / ART_DIM), norms = new Float32Array(n);
+  for (let i = 0; i < n; i++) { let s = 0; for (let j = 0; j < ART_DIM; j++) { const x = vecs[i * ART_DIM + j]; s += x * x; } norms[i] = Math.sqrt(s) || 1; }
+  return { vecs, norms, n };
+}
+function matchArt(idx, descs, top = 5) {
+  const list = Array.isArray(descs) ? descs : [descs], best = new Float32Array(idx.n).fill(-2);
+  for (const q of list) {
+    let qn = 0; for (let j = 0; j < ART_DIM; j++) qn += q[j] * q[j]; qn = Math.sqrt(qn) || 1;
+    for (let i = 0, o = 0; i < idx.n; i++, o += ART_DIM) {
+      let d = 0; for (let j = 0; j < ART_DIM; j++) d += q[j] * idx.vecs[o + j];
+      const sc = d / (qn * idx.norms[i]); if (sc > best[i]) best[i] = sc;
+    }
+  }
+  const res = [];
+  for (let i = 0; i < idx.n; i++) {
+    if (res.length < top || best[i] > res[res.length - 1].score) {
+      res.push({ i, score: best[i] }); res.sort((a, b) => b.score - a.score); if (res.length > top) res.pop();
+    }
+  }
+  return res;
+}
+
 if (typeof module !== 'undefined') {
-  module.exports = { editDistance, nameScore, rankByName, imageAlternates, preferredImage, splitQuery,  topPrice, topCards, cleanDigits, parseNumber, numberVariants, bareNumber, nameWords, variantName, fromTcgdex, fromPtcg,
+  module.exports = { ART_W, ART_H, ART_DIM, describeCard, artIndex, matchArt, editDistance, nameScore, rankByName, imageAlternates, preferredImage, splitQuery,  topPrice, topCards, cleanDigits, parseNumber, numberVariants, bareNumber, nameWords, variantName, fromTcgdex, fromPtcg,
     mergeCards, matchNumber, matchName, ptcgQuery, cardKey, regionFromLangs, cmList, condValue, unitValue, qtyOf, condOf, toCsv,
     parseSetCodes, narrowBySet, adaptiveBinarize, sharpness, tallyVote, parseSlabLabel, narrowBySetName };
 }
@@ -755,7 +811,8 @@ if (typeof document !== 'undefined') {
       const r = await readFrame(force);
       if (scanning) {
         if (r) await (r.slab ? handleSlab(r, force) : handleRead(r, force));
-        else if (force) { if (!(await nameGuess())) camStatus('Still can’t read the number', 'Try more light, less glare, a steadier hand — or tap “Type it in”'); }
+        else if (force) { if (!(await artGuess()) && !(await nameGuess())) camStatus('Still can’t read the number', 'Try more light, less glare, a steadier hand — or tap “Type it in”'); }
+        else if (art && Date.now() - startedAt > 2500 && Date.now() - artTryAt > 700 && (artTryAt = Date.now()) && await artGuess()) { /* showing the picture match */ }
         else if (Date.now() - startedAt > 8000 && Date.now() - nameTryAt > 4000 && (nameTryAt = Date.now()) && await nameGuess()) { /* showing guesses */ }
         else if (Date.now() - startedAt > 12000) camStatus('Can’t read the number yet', 'Move closer so the card fills the box, add light, avoid glare — or tap “Read now” or “Type it in”');
       }
@@ -948,6 +1005,52 @@ if (typeof document !== 'undefined') {
     await present(cards, `“${words.join(' ')}”`, 'Best guess from the name');
     return true;
   }
+  // ---- Picture matching: compare the camera picture with the index of every card's artwork ----
+  let art = null, artLoading = false, artVotes = [], artTryAt = 0;
+  async function loadArt() {
+    if (art || artLoading) return; artLoading = true;
+    try {
+      const meta = await (await fetch('data/art/meta.json', { cache: 'no-cache' })).json();
+      const bin = await (await fetch('data/art/index.bin?v=' + meta.v)).arrayBuffer();
+      if (meta.dim === ART_DIM && bin.byteLength === meta.cards.length * ART_DIM) art = { meta, idx: artIndex(new Int8Array(bin)) };
+    } catch (e) { /* offline or not built yet: text reading still works */ }
+    artLoading = false;
+  }
+  // The card is described a few times with slightly different crops, because the card never sits exactly in the box.
+  function describeFrame(r) {
+    const v = $('#video'), c = document.createElement('canvas'); c.width = ART_W; c.height = ART_H;
+    const ctx = c.getContext('2d', { willReadFrequently: true }), out = [];
+    for (const [z, dx, dy] of [[1, 0, 0], [0.94, 0, 0], [0.88, 0, 0], [0.94, -0.03, 0], [0.94, 0.03, 0], [0.94, 0, -0.03], [0.94, 0, 0.03]]) {
+      const w = r.w * z, h = r.h * z, sx = r.x + (r.w - w) / 2 + dx * r.w, sy = r.y + (r.h - h) / 2 + dy * r.h;
+      ctx.drawImage(v, Math.max(0, sx), Math.max(0, sy), Math.min(v.videoWidth - Math.max(0, sx), w), Math.min(v.videoHeight - Math.max(0, sy), h), 0, 0, ART_W, ART_H);
+      out.push(describeCard(ctx.getImageData(0, 0, ART_W, ART_H).data));
+    }
+    return out;
+  }
+  async function artGuess() {
+    if (!art) return false;
+    const r = guideInVideo(); if (!r) return false;
+    const top = matchArt(art.idx, describeFrame(r), 6), a = top[0], b = top[1];
+    // Same best match on two looks in a row, clearly better than the rest, so one odd frame can't choose the card.
+    const ok = a.score >= 0.55 && (a.score - (b ? b.score : 0) >= 0.03 || a.score >= 0.8);
+    artVotes = artVotes.filter(x => Date.now() - x.t < 4000);
+    if (ok) artVotes.push({ i: a.i, t: Date.now() }); else { artVotes = []; return false; }
+    if (artVotes.filter(x => x.i === a.i).length < 2) { camStatus('Looking at the artwork…', 'hold steady'); return false; }
+    camStatus('Matching the artwork…', art.meta.cards[a.i][1]);
+    const names = [...new Set(top.filter(x => x.score >= a.score - 0.06).map(x => art.meta.cards[x.i]))];
+    let cards = [];
+    for (const e of names.slice(0, 4)) {
+      try {
+        const found = await lookup(null, nameWords(e[1]), scanLang());
+        const exact = found.filter(c => c.refs.some(x => x.id === e[0]));
+        cards.push(...(exact.length ? exact : rankByName(found, nameWords(e[1])).filter(c => bareNumber(c.number) === bareNumber(e[2])).slice(0, 1)));
+      } catch (x) { return false; }
+    }
+    cards = cards.filter((c, i) => cards.findIndex(d => d.refs[0].id === c.refs[0].id) === i);
+    if (!scanning || !cards.length) return false;
+    await present(cards, 'the artwork', 'Matched by picture');
+    return true;
+  }
   async function handleRead({ ni, r }, force) {
     const label = ni.total ? `${ni.num}/${ni.total}` : ni.num;
     // Need the same number twice within a few seconds so one misread can't pick the wrong card (Read now skips this).
@@ -1034,7 +1137,7 @@ if (typeof document !== 'undefined') {
     foundCard = null; camMode(false); $('#freeze').hidden = true; $('#camPicker').innerHTML = ''; $('#camera').classList.remove('picking');
     $('#camType').hidden = false; $('#camShot').hidden = false;
     setGuide('searching'); setSteps(0); camStatus('Fit the card inside the box', 'Looking for the card number…');
-    if (stream) { scanning = true; votes = []; forceRead = false; startedAt = Date.now(); nameTryAt = Date.now(); loop(); }
+    if (stream) { scanning = true; votes = []; artVotes = []; forceRead = false; startedAt = Date.now(); nameTryAt = Date.now(); loadArt(); loop(); }
   }
 
   function freezeFrame() {
