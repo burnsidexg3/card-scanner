@@ -251,3 +251,7 @@ footer a{color:var(--muted)}
 .toplist .rank{width:22px;text-align:center;font-size:15px}
 .toplist .tn{flex:1;min-width:0}
 .toplist .tv{font-weight:700;white-space:nowrap}
+
+.loading{display:flex;flex-direction:column;align-items:center;gap:12px;padding:28px 0;color:var(--ink)}
+.loading .spin{width:44px;height:44px;border-width:5px;color:var(--ruby-hi)}
+.loading p{margin:0;font-size:14px;opacity:.75;text-align:center}

@@ -448,6 +448,7 @@ if (typeof document !== 'undefined') {
   function allSets() {
     if (!allSetsP) {
       allSetsP = (async () => {
+        try { const snap = await getJSON('data/sets.json', 8000); if (snap && snap.sets && snap.sets.length) return snap.sets; } catch (e) {}
         try { const c = JSON.parse(localStorage.getItem('ptcg-sets') || 'null'); if (c && Date.now() - c.t < 864e5 && c.v.length) return c.v; } catch (e) {}
         const r = await getRetry(`${PTCG}/sets?orderBy=-releaseDate&pageSize=250&select=id,name,series,releaseDate,images`, 20000);
         const v = (r && r.data) || [];
@@ -468,6 +469,16 @@ if (typeof document !== 'undefined') {
       if (d.length < 250) break;
     }
     return out;
+  }
+
+  // The most valuable cards of a set: our prebuilt snapshot (a few KB, instant), or the live API if the snapshot is missing.
+  async function setTop(st, onLive) {
+    try {
+      const snap = await getJSON(`data/top/${encodeURIComponent(st.id)}.json`, 10000);
+      if (snap && snap.cards && snap.cards.length) return { cards: snap.cards, updated: snap.updated, live: false };
+    } catch (e) {}
+    if (onLive) onLive();
+    return { cards: await setCards(st.id), updated: '', live: true };
   }
 
   async function tcgdexSearch(ni, words, lang = 'en') {
@@ -1233,7 +1244,7 @@ if (typeof document !== 'undefined') {
     const out = $('#setResults'); if (!topSet) return;
     const top = topCards(topSet.cards, REGION, 10);
     if (!top.length) { out.innerHTML = ''; $('#setMsg').textContent = `No ${REGION === 'eu' ? 'Cardmarket' : 'TCGplayer'} prices listed for ${topSet.name}.`; return; }
-    $('#setMsg').textContent = `Top ${top.length} most valuable in ${topSet.name} (${REGION === 'eu' ? 'Cardmarket €' : 'TCGplayer $'}). Tap a card for details.`;
+    $('#setMsg').textContent = `Top ${top.length} most valuable in ${topSet.name} (${REGION === 'eu' ? 'Cardmarket €' : 'TCGplayer $'}).${topSet.updated ? ' Prices from ' + new Date(topSet.updated).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) + '.' : ''} Tap a card for details.`;
     out.className = 'toplist';
     out.innerHTML = top.map((x, i) => `<button type="button" data-i="${i}"><b class="rank">${i + 1}</b>
       <img src="${esc(x.card.thumb || '')}" alt="" loading="lazy">
@@ -1245,6 +1256,7 @@ if (typeof document !== 'undefined') {
   async function fillSets() {
     const sel = $('#qSet'), msg = $('#setMsg');
     if (setOptions.length) return;
+    sel.disabled = true; sel.innerHTML = '<option value="">Loading sets…</option>';
     try {
       const sets = (await allSets()).slice().sort((x, y) => (y.releaseDate || '').localeCompare(x.releaseDate || ''));
       if (!sets.length) throw new Error('empty');
@@ -1261,16 +1273,17 @@ if (typeof document !== 'undefined') {
     }
   }
   let setToken = 0;
+  const spinner = text => `<div class="loading" role="status"><span class="spin big" aria-hidden="true"></span><p>${text}</p></div>`;
   async function openSet(st) {
     const msg = $('#setMsg'), out = $('#setResults'), mine = ++setToken;
-    topSet = null; out.className = 'picker'; out.innerHTML = '';
-    msg.innerHTML = `<span class="spin" aria-hidden="true"></span> Loading ${esc(st.name)} — big sets can take a few seconds…`;
+    topSet = null; msg.textContent = '';
+    out.className = ''; out.innerHTML = spinner(`Loading ${esc(st.name)}…`);
     try {
-      const cards = await setCards(st.id);
+      const r = await setTop(st, () => { if (mine === setToken) out.innerHTML = spinner(`Loading ${esc(st.name)} live — this can take a few seconds…`); });
       if (mine !== setToken) return;
-      if (!cards.length) { msg.textContent = 'That set has no cards listed.'; return; }
-      topSet = { name: st.name, cards }; renderTop();
-    } catch (err) { if (mine === setToken) msg.textContent = 'Couldn’t load that set (the price service may be busy). Pick it again in a moment.'; }
+      if (!r.cards.length) { out.innerHTML = ''; msg.textContent = 'That set has no cards listed.'; return; }
+      topSet = { name: st.name, cards: r.cards, updated: r.updated }; renderTop();
+    } catch (err) { if (mine === setToken) { out.innerHTML = ''; msg.textContent = 'Couldn’t load that set (the price service may be busy). Pick it again in a moment.'; } }
   }
   $('#qSet').addEventListener('change', () => {
     const v = $('#qSet').value;
