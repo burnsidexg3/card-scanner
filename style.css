@@ -235,7 +235,7 @@ svg{flex:none}
 .list .row span{font-weight:400;font-size:13px}
 
 /* ---------- tab bar ---------- */
-#tabs{position:fixed;left:12px;right:12px;bottom:calc(env(safe-area-inset-bottom) + 12px);max-width:536px;margin:0 auto;height:70px;border-radius:26px;background:var(--glass);-webkit-backdrop-filter:blur(20px);backdrop-filter:blur(20px);box-shadow:inset 0 0 0 1px var(--line2),0 12px 30px rgba(0,0,0,.35);display:grid;grid-template-columns:repeat(5,minmax(0,1fr));align-items:center;z-index:10}
+#tabs{position:fixed;left:0;right:0;bottom:0;max-width:none;margin:0;height:calc(70px + env(safe-area-inset-bottom));padding:0 max(8px,calc((100vw - 560px)/2)) env(safe-area-inset-bottom);border-radius:0;background:var(--glass);-webkit-backdrop-filter:blur(20px);backdrop-filter:blur(20px);box-shadow:inset 0 1px 0 var(--line2),0 -8px 24px rgba(0,0,0,.25);display:grid;grid-template-columns:repeat(5,minmax(0,1fr));align-items:center;z-index:10}
 #tabs button{display:flex;flex-direction:column;align-items:center;gap:3px;height:100%;justify-content:center;border:0;background:none;color:var(--dim);font-size:11px;font-weight:500}
 #tabs button svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 #tabs button[aria-current=page]{color:var(--ink);font-weight:600}
