@@ -87,12 +87,26 @@
       <input id="qName" type="search" placeholder="Name or number, e.g. Pikachu 58/102" autocomplete="off" aria-label="Card name or number" required></label>
     <label class="pillsel"><span class="sr">Language</span>
       <select id="qLang" aria-label="Language"><option value="">Auto</option><option value="en">English</option><option value="ja">Japanese</option><option value="fr">French</option><option value="de">German</option><option value="es">Spanish</option><option value="it">Italian</option><option value="pt-br">Portuguese</option><option value="ko">Korean</option><option value="zh-tw">Chinese</option></select></label>
+    <button type="submit" class="iconbtn searchgo" aria-label="Search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg></button>
   </form>
   <p id="searchMsg" class="msg"></p>
   <div id="searchResults" class="picker"></div>
 
+  <button type="button" id="exTop10" class="minitile wide10">
+    <span class="miniicon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V9M10 19V5M16 19v-7M22 19H2"/></svg></span>
+    <span class="mtext"><span class="mname">Top 10 in a set</span><span class="mlabel">See a set’s most valuable cards</span></span>
+  </button>
+</main>
+
+<!-- ================= TOP 10 ================= -->
+<main id="top10" class="view tabview" hidden>
+  <div class="phead">
+    <button type="button" class="iconbtn" id="top10Back" aria-label="Back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
+    <h1 class="ptitle">Top 10 in a set</h1>
+    <span class="iconspacer" aria-hidden="true"></span>
+  </div>
   <section class="top10">
-    <div class="sechead"><h2>Top 10 in a set</h2><span class="dim small" id="topRegion">TCGplayer · US $</span></div>
+    <p class="dim small" id="topRegion">TCGplayer · US $</p>
     <label class="setpick">
       <span class="setbadge" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 19V9M10 19V5M16 19v-7M22 19H2"/></svg></span>
       <select id="qSet" disabled aria-label="Choose a set"><option value="">Loading sets…</option></select>
@@ -101,6 +115,18 @@
     <p id="setMsg" class="msg"></p>
     <div id="setResults"></div>
   </section>
+</main>
+
+<!-- ================= RECENTLY SCANNED ================= -->
+<main id="recents" class="view tabview" hidden>
+  <div class="phead">
+    <button type="button" class="iconbtn" id="recBack" aria-label="Back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
+    <h1 class="ptitle">Recently scanned</h1>
+    <span class="iconspacer" aria-hidden="true"></span>
+  </div>
+  <p class="msg dim">Cards you’ve scanned with the camera, newest first. Tap one to see its price.</p>
+  <div id="recGrid" class="grid"></div>
+  <p id="recEmpty" class="emptynote muted" hidden>No scans yet. Tap the red button to scan a card.</p>
 </main>
 
 <!-- ================= COLLECTION ================= -->
@@ -189,7 +215,7 @@
   </div>
 
   <div class="camfloat">
-    <div id="camPill" class="statuspill" role="status"><span id="camSpin" class="spin" aria-hidden="true"></span><b id="camStatus">Starting camera…</b><span id="camRead"></span></div>
+    <div id="camPill" class="statuspill" role="status"><span id="camSpin" class="spin" aria-hidden="true"></span><span class="stext"><b id="camStatus">Starting camera…</b><span id="camRead"></span></span></div>
     <div id="matchPill" class="match" hidden>
       <button type="button" id="fSee" class="matchmain">
         <img id="fImg" alt="">

@@ -405,18 +405,20 @@ if (typeof document !== 'undefined') {
     clearTimeout(toast.t); toast.t = setTimeout(() => { el.hidden = true; }, ms);
   }
   const TABS = ['home', 'explore', 'collection', 'settings'];
+  const SUBPAGES = { recents: 'home', top10: 'explore' };   // pages opened from a tab; the tab bar stays and highlights their parent
   let lastTab = 'home';
   function show(view) {
-    for (const v of [...TABS, 'camera', 'result']) $('#' + v).hidden = v !== view;
-    const isTab = TABS.includes(view);
+    for (const v of [...TABS, ...Object.keys(SUBPAGES), 'camera', 'result']) $('#' + v).hidden = v !== view;
+    const isTab = TABS.includes(view) || view in SUBPAGES;
     $('#tabs').hidden = !isTab;
     if (isTab) {
       lastTab = view;
       document.querySelectorAll('#tabs [data-tab]').forEach(b => {
-        if (b.dataset.tab === view) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
+        if (b.dataset.tab === (SUBPAGES[view] || view)) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
       });
       if (view === 'home') renderHome();
       if (view === 'collection') renderCol();
+      if (view === 'recents') renderRecents();
     }
     window.scrollTo(0, 0);
     document.querySelectorAll('.tabview').forEach(v => { v.scrollTop = 0; });
@@ -927,7 +929,7 @@ if (typeof document !== 'undefined') {
       showFound(cards[0], how);
     } else {
       camStatus('Which one is yours?', `${cards.length} cards match ${what}`, false);
-      renderPicker($('#camPicker'), cards, c => { closeCamera(); showResult(c); });
+      renderPicker($('#camPicker'), cards, c => { closeCamera(); showResult(c, undefined, true); });
     }
   }
 
@@ -988,7 +990,7 @@ if (typeof document !== 'undefined') {
   let showTok = 0;
   const hasRegionPrice = c => REGION === 'eu' ? cmList(c).some(x => x.trend || x.avg) : hasTcg(c);
 
-  async function showResult(card, preferVariant) {
+  async function showResult(card, preferVariant, scan = false) {
     show('result');
     const tok = ++showTok;
     current = card; currentVariant = preferVariant || null;
@@ -1006,7 +1008,7 @@ if (typeof document !== 'undefined') {
       if (!hasRegionPrice(merged)) return;
       current = keep(merged); resultLoading(false);
       if (!currentVariant) currentVariant = defaultVariant(current);
-      renderResult(); recordRecent(current);
+      renderResult(); if (scan) recordRecent(current);
     };
     try {
       let full = base;
@@ -1033,7 +1035,7 @@ if (typeof document !== 'undefined') {
     }
     resultLoading(false);
     if (!currentVariant) currentVariant = defaultVariant(current);
-    renderResult(); recordRecent(current);
+    renderResult(); if (scan) recordRecent(current);
   }
 
   function paintChips(c) {
@@ -1144,10 +1146,10 @@ if (typeof document !== 'undefined') {
     const p = priceFor(c, currentVariant), k = refKey(c.refs);
     recent = [{ refs: c.refs, name: c.name, setName: c.setName || '', number: c.number || '', total: c.total || '', thumb: c.thumb || '', image: c.image || '',
       lang: c.lang || 'en', graded: c.graded || '', price: p.price, currency: p.currency, variant: p.variant, at: Date.now() },
-      ...recent.filter(x => refKey(x.refs) !== k)].slice(0, 12);
+      ...recent.filter(x => refKey(x.refs) !== k)].slice(0, 60);
     try { localStorage.setItem(RECENT_KEY, JSON.stringify(recent)); } catch (e) {}
   }
-  const openRecent = x => showResult({ name: x.name, number: x.number, total: x.total, setName: x.setName, image: x.image, thumb: x.thumb, refs: x.refs || [], lang: x.lang, graded: x.graded || undefined, partial: true, tcg: null, cm: null }, x.variant);
+  const openRecent = x => showResult({ name: x.name, number: x.number, total: x.total, setName: x.setName, image: x.image, thumb: x.thumb, refs: x.refs || [], lang: x.lang, graded: x.graded || undefined, partial: true, tcg: null, cm: null }, x.variant, true);
 
   /* ---------- Collection (stored in this browser) ---------- */
   const KEY = 'card-scanner-collection-v1';
@@ -1233,13 +1235,26 @@ if (typeof document !== 'undefined') {
     $('#hRecentWrap').hidden = !recent.length;
     $('#hRecent').innerHTML = recent.slice(0, 10).map((x, i) => `<button type="button" class="rcard" data-r="${i}">${img(x.thumb || x.image, '')}<b>${esc(x.name)}</b><span>${esc(x.price != null ? money(x.price, x.currency) : x.setName)}</span></button>`).join('');
   }
+  function renderRecents() {
+    $('#recEmpty').hidden = recent.length > 0;
+    $('#recGrid').innerHTML = recent.map((x, i) => `<button type="button" class="tilecard" data-r="${i}" aria-label="${esc(x.name)}">
+      <span class="art">${img(x.thumb || x.image)}${x.graded ? `<span class="badge grade">${esc(x.graded)}</span>` : ''}</span>
+      <span class="tn">${esc(x.name)}</span>
+      <span class="tm">${esc([x.setName, x.number].filter(Boolean).join(' · '))}</span>
+      <span class="tv">${x.price != null ? esc(money(x.price, x.currency)) : '&nbsp;'}</span></button>`).join('');
+  }
+  $('#recGrid').addEventListener('click', e => { const b = e.target.closest('[data-r]'); if (b && recent[+b.dataset.r]) openRecent(recent[+b.dataset.r]); });
+  $('#recBack').addEventListener('click', () => show('home'));
+  $('#top10Back').addEventListener('click', () => show('explore'));
   $('#hRecent').addEventListener('click', e => { const b = e.target.closest('[data-r]'); if (b && recent[+b.dataset.r]) openRecent(recent[+b.dataset.r]); });
   $('#hTop').addEventListener('click', () => { const x = col.find(y => y.id === $('#hTop').dataset.id); if (x) openSaved(x); });
   $('#hValue').addEventListener('click', () => show('collection'));
   $('#heroScan').addEventListener('click', () => openCamera());
   $('#heroSearch').addEventListener('click', () => { show('explore'); $('#qName').focus(); });
-  $('#hSeeAll').addEventListener('click', () => show('collection'));
-  $('#hTop10').addEventListener('click', () => { show('explore'); fillSets(); setTimeout(() => $('#qSet').focus(), 50); });
+  $('#hSeeAll').addEventListener('click', () => show('recents'));
+  const openTop10 = () => { show('top10'); fillSets(); };
+  $('#hTop10').addEventListener('click', openTop10);
+  $('#exTop10').addEventListener('click', openTop10);
 
   const openSaved = x => {
     const [n, t] = String(x.number || '').split('/');
@@ -1372,6 +1387,7 @@ if (typeof document !== 'undefined') {
     msg.innerHTML = '<span class="spin" aria-hidden="true"></span> Searching…'; out.innerHTML = '';
     try {
       const cards = await lookup(ni, name ? [name] : [], $('#qLang').value || undefined);
+      if (msg.scrollIntoView) msg.scrollIntoView({ block: 'nearest' });
       if (!cards.length) { msg.textContent = 'No cards found. Check the spelling, or leave the number empty.'; return; }
       if (cards.length === 1) { msg.textContent = ''; showResult(cards[0]); return; }
       msg.textContent = `${cards.length} matches — tap yours.${ni ? '' : ' Adding the number narrows it down.'}`;
@@ -1482,7 +1498,7 @@ if (typeof document !== 'undefined') {
   paintTheme();
 
   /* ---------- Wiring ---------- */
-  $('#fSee').addEventListener('click', () => { const c = foundCard; if (!c) return; closeCamera(); showResult(c); });
+  $('#fSee').addEventListener('click', () => { const c = foundCard; if (!c) return; closeCamera(); showResult(c, undefined, true); });
   $('#fNot').addEventListener('click', resumeScan);
   $('#rCond').addEventListener('click', e => { const b = e.target.closest('button[data-c]'); if (!b) return; rCond = b.dataset.c; paintYours(); });
   $('#rLess').addEventListener('click', () => { rQty = Math.max(1, rQty - 1); paintYours(); });

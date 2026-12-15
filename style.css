@@ -353,3 +353,18 @@ svg{flex:none}
 
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 #hTop10 .mname{white-space:normal}
+
+/* camera status: title, then the hint wrapping underneath (no overlapping text) */
+.statuspill{align-items:flex-start;border-radius:18px;padding:8px 14px;max-width:min(100%,420px)}
+.statuspill .spin{margin-top:2px}
+.statuspill .stext{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1 1 auto}
+.statuspill b{white-space:normal;line-height:1.25}
+#camRead{white-space:normal;overflow:visible;text-overflow:clip;font-size:12px;line-height:1.35}
+#camRead:not(:empty)::before{content:none}
+#camRead:empty{display:none}
+/* pages */
+.searchgo{flex:none;width:48px;height:48px;border-radius:16px;background:var(--ruby-fill);color:#fff;box-shadow:none}
+.iconspacer{width:42px;height:42px;flex:none}
+#top10 .phead,#recents .phead{margin-bottom:6px}
+#top10 .ptitle,#recents .ptitle{font-size:22px;text-align:center;flex:1 1 auto}
+.wide10{width:100%;margin-top:20px}
