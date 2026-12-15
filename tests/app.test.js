@@ -230,3 +230,9 @@ test('splitQuery separates a card name from its number', () => {
   assert.deepEqual(A.splitQuery('Pikachu V 43/185'), { name: 'Pikachu V', ni: { num: '43', total: '185' } });
   assert.deepEqual(A.splitQuery('Mr. Mime'), { name: 'Mr. Mime', ni: null });
 });
+
+test('topCards ranks EU by the normal price, not a stamped promo version', () => {
+  const g = { name: 'Gengar', cm: { trend: 0.57 }, cmv: [{ key: 'a', name: 'Holo', trend: 0.57 }, { key: 'b', name: 'Store stamp', trend: 179 }] };
+  const z = { name: 'Zygarde', cm: { trend: 88 } };
+  assert.deepEqual(A.topCards([g, z], 'eu', 2).map(x => x.card.name), ['Zygarde', 'Gengar']);
+});

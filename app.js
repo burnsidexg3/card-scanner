@@ -372,6 +372,9 @@ function narrowBySetName(cards, text) {
 function topPrice(c, region) {
   if (!c) return null;
   if (region === 'eu') {
+    // The card's normal Cardmarket price. (TCGdex also lists stamped promo versions, e.g. a store stamp at 300x the price, which would swamp the ranking.)
+    const base = c.cm && (c.cm.trend || c.cm.avg);
+    if (base) return { price: base, currency: 'EUR', variantName: '' };
     const v = cmList(c).map(x => ({ price: x.trend || x.avg || 0, name: x.name })).sort((a, b) => b.price - a.price)[0];
     return v && v.price ? { price: v.price, currency: 'EUR', variantName: v.name || '' } : null;
   }
@@ -1549,6 +1552,21 @@ if (typeof document !== 'undefined') {
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost'))
     window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
 
+  // Display info (Settings > About): sizes the phone gives the app, handy when something doesn't reach the screen edge.
+  function dispInfo() {
+    try {
+      const probe = document.createElement('div');
+      probe.style.cssText = 'position:fixed;left:0;top:0;visibility:hidden;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)';
+      document.body.appendChild(probe);
+      const cs = getComputedStyle(probe), vv = window.visualViewport;
+      const inset = [cs.paddingTop, cs.paddingRight, cs.paddingBottom, cs.paddingLeft].join('/');
+      probe.remove();
+      const standalone = (window.navigator && window.navigator.standalone) || (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches);
+      $('#dispInfo').textContent = `Display: window ${window.innerWidth}×${window.innerHeight}, screen ${screen.width}×${screen.height}` +
+        (vv ? `, visual ${Math.round(vv.width)}×${Math.round(vv.height)}` : '') + `, safe-area ${inset}, ${standalone ? 'Home Screen app' : 'in browser'}, build ${(document.documentElement.dataset.build || 'v21')}`;
+    } catch (e) {}
+  }
+  dispInfo(); window.addEventListener('resize', dispInfo);
   show('home');
 })();
 }

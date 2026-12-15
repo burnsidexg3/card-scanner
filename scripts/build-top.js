@@ -38,6 +38,34 @@ async function setCards(id) {
   return out;
 }
 
+// pokemontcg.io is slow to publish prices for brand-new sets; TCGdex usually has them. For a set with no prices there,
+// find the matching TCGdex set and read each card (a few hundred small requests, fine for a daily build).
+const TCGDEX = 'https://api.tcgdex.net/v2/en';
+const ALIAS = { me55: '30th', me55c: '30th-c' };
+const norm = t => String(t || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+let tsetsP = null;
+async function tcgdexSetFor(st) {
+  tsetsP = tsetsP || get(`${TCGDEX}/sets`);
+  const list = await tsetsP;
+  const idGuess = (/^me(\d)(pt5)?$/.exec(st.id) || []).slice(1);
+  const guess = idGuess[0] ? `me0${idGuess[0]}${idGuess[1] ? '.5' : ''}` : '';
+  return list.find(t => t.id === ALIAS[st.id]) || list.find(t => t.id === guess) || list.find(t => norm(t.name) === norm(st.name)) || null;
+}
+async function tcgdexCards(st) {
+  const t = await tcgdexSetFor(st);
+  if (!t) return [];
+  const set = await get(`${TCGDEX}/sets/${encodeURIComponent(t.id)}`);
+  const ids = (set.cards || []).map(c => c.id), out = [];
+  let i = 0;
+  await Promise.all(Array.from({ length: 8 }, async () => {
+    while (i < ids.length) {
+      const id = ids[i++];
+      try { const c = await get(`${TCGDEX}/cards/${encodeURIComponent(id)}`, 4); if (c) out.push(A.fromTcgdex(c, 'en')); } catch (e) {}
+    }
+  }));
+  return out;
+}
+
 (async () => {
   fs.mkdirSync(path.join(OUT, 'top'), { recursive: true });
   const r = await get(`${PTCG}/sets?orderBy=-releaseDate&pageSize=250&select=id,name,series,releaseDate,printedTotal,total,images`);
@@ -50,7 +78,11 @@ async function setCards(id) {
     while (next < todo.length) {
       const st = todo[next++];
       try {
-        const cards = await setCards(st.id);
+        let cards = await setCards(st.id);
+        if (!A.topCards(cards, 'us', 1).length && !A.topCards(cards, 'eu', 1).length) {
+          const alt = await tcgdexCards(st).catch(() => []);
+          if (A.topCards(alt, 'us', 1).length || A.topCards(alt, 'eu', 1).length) { cards = alt; console.log('  prices for', st.id, 'came from TCGdex'); }
+        }
         const us = A.topCards(cards, 'us', KEEP), eu = A.topCards(cards, 'eu', KEEP);
         const keep = [], idx = new Map();
         const add = x => { if (!idx.has(x.card.refs[0].id)) { idx.set(x.card.refs[0].id, keep.length); keep.push(x.card); } return idx.get(x.card.refs[0].id); };
