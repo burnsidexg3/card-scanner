@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Card Scanner</title>
 <meta name="description" content="Scan a Pokémon card with your phone camera and see its current market value.">
-<meta name="theme-color" content="#d7262e">
+<meta name="theme-color" content="#9B111E">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Card Scanner">
@@ -13,8 +13,13 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
+<script>
+  // Apply a saved light/night choice before the page paints, so it never flashes the wrong theme.
+  try { var t = localStorage.getItem('card-scanner-theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; } catch (e) {}
+</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;600;800&display=swap" rel="stylesheet">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -23,29 +28,38 @@
 <main id="home">
   <header class="hero">
     <div class="wrap">
-      <h1>Card Scanner</h1>
-      <p>Point your camera at a Pokémon card. It reads the name and number and shows the current market price.</p>
-      <button id="startScan" class="btn sun big">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="4"/></svg>
-        Start scanning
+      <div class="topbar">
+        <div class="brand">
+          <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><rect x="6" y="3" width="14" height="20" rx="2.5" fill="#121212"/><rect x="8.5" y="5.5" width="9" height="7" rx="1" fill="#FF4D68"/><path d="M2 8V3h5M24 8V3h-5M2 18v5h5M24 18v5h-5" stroke="#fff" stroke-width="2" fill="none"/></svg>
+          <span>Card Scanner</span>
+        </div>
+        <div class="topctl">
+          <button type="button" id="themeBtn" class="roundbtn" aria-label="Night mode" aria-pressed="false">
+            <svg class="moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg>
+            <svg class="sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+          </button>
+          <div id="regionPick" class="seg" role="group" aria-label="Price region">
+            <button type="button" data-r="us" aria-pressed="true" title="United States · TCGplayer">US $</button>
+            <button type="button" data-r="eu" aria-pressed="false" title="Europe · Cardmarket">EU €</button>
+          </div>
+        </div>
+      </div>
+      <h1>What’s your card worth?</h1>
+      <p>Point your camera at a Pokémon card. It reads the number and pulls today’s prices.</p>
+      <button id="startScan" class="btn ink big">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.6"/></svg>
+        Scan a card
       </button>
     </div>
   </header>
 
-  <section class="wrap panel regionpick" aria-label="Price region">
-    <span class="muted small">Show prices for</span>
-    <div id="regionPick" class="chips" role="group" aria-label="Price region">
-      <button type="button" data-r="us" aria-pressed="true">United States · TCGplayer ($)</button>
-      <button type="button" data-r="eu" aria-pressed="false">Europe · Cardmarket (€)</button>
-    </div>
-  </section>
-
-  <section class="wrap panel" id="searchPanel">
-    <h2>Or type it in</h2>
-    <form id="searchForm" class="row">
-      <div class="field grow"><label for="qName">Card name</label><input id="qName" placeholder="Charizard" autocomplete="off" required></div>
-      <div class="field"><label for="qNum">Number (optional)</label><input id="qNum" placeholder="4/102" autocomplete="off"></div>
-      <button class="btn red" type="submit">Search</button>
+  <section class="wrap" id="searchPanel">
+    <form id="searchForm" class="search">
+      <div class="field grow"><label for="qName">Search by name</label><input id="qName" placeholder="Charizard" autocomplete="off" required></div>
+      <div class="field num"><label for="qNum">Number</label><input id="qNum" placeholder="4/102" autocomplete="off"></div>
+      <button class="iconsq" type="submit" aria-label="Search">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M20 20l-4.6-4.6"/></svg>
+      </button>
     </form>
     <p id="searchMsg" class="muted"></p>
     <div id="searchResults" class="picker"></div>
@@ -53,22 +67,34 @@
 
   <section class="wrap" id="collection">
     <div class="colhead">
-      <h2>My collection</h2>
-      <div class="totals"><span id="cCount" class="muted">0 cards</span><strong id="cTotal">$0.00</strong></div>
+      <div>
+        <h2>Collection</h2>
+        <span id="cCount" class="muted small">0 cards</span>
+      </div>
+      <div class="totals"><span class="muted small">Total value</span><strong id="cTotal">$0.00</strong></div>
     </div>
-    <div class="row tools">
-      <button id="refreshAll" class="btn ghost">Update all prices</button>
-      <button id="csvCol" class="btn ghost">Download CSV</button>
-      <button id="exportCol" class="btn ghost">Copy backup</button>
-      <button id="importCol" class="btn ghost">Restore backup</button>
+    <div class="tools">
+      <button id="refreshAll" class="pill">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></svg>Update prices</button>
+      <button id="csvCol" class="pill">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>Export CSV</button>
+      <details class="more">
+        <summary class="pill round" aria-label="More collection options">
+          <svg viewBox="0 0 24 24" aria-hidden="true" class="dots"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>
+        </summary>
+        <div class="menu">
+          <button id="exportCol" class="pill">Copy backup</button>
+          <button id="importCol" class="pill">Restore backup</button>
+        </div>
+      </details>
     </div>
-    <p id="colMsg" class="muted"></p>
+    <p id="colMsg" class="muted small"></p>
     <ul id="items" class="items"></ul>
     <p id="cEmpty" class="muted empty">Cards you save show up here with their latest price. Your collection is stored in this browser on this phone.</p>
   </section>
 
   <footer class="wrap muted small">
-    Card data and prices from <a href="https://pokemontcg.io" target="_blank" rel="noopener">pokemontcg.io</a> and <a href="https://tcgdex.dev" target="_blank" rel="noopener">TCGdex</a> (TCGplayer and Cardmarket). Prices are estimates; check recent sales before buying or selling. Not affiliated with Nintendo, The Pokémon Company or any marketplace.
+    Prices from <a href="https://pokemontcg.io" target="_blank" rel="noopener">pokemontcg.io</a> and <a href="https://tcgdex.dev" target="_blank" rel="noopener">TCGdex</a> (TCGplayer and Cardmarket), updated daily. Prices are estimates; check recent sales before buying or selling. Not affiliated with Nintendo, The Pokémon Company or any marketplace.
   </footer>
 </main>
 
@@ -79,57 +105,119 @@
   <div id="guide" class="guide searching">
     <i class="c tl"></i><i class="c tr"></i><i class="c bl"></i><i class="c br"></i>
     <i class="sweep"></i>
+    <i class="numzone"></i>
+    <i class="check"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></i>
   </div>
+  <p class="guidehint" id="guideHint">Keep the card number inside the dashed area</p>
   <div class="camtop">
-    <button id="closeCam" class="iconbtn" aria-label="Close camera">✕</button>
-    <button id="torch" class="iconbtn" aria-label="Flashlight" hidden>
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 2h10l-2 6v12a2 2 0 0 1-2 2h-2a2 2 0 0 1-2-2V8z"/></svg>
+    <button id="closeCam" class="roundbtn dark" aria-label="Close camera">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
     </button>
+    <span class="camtitle" id="camTitle">Scan a card</span>
+    <button id="torch" class="roundbtn dark" aria-label="Flashlight" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 2h10l-2 6v12a2 2 0 0 1-2 2h-2a2 2 0 0 1-2-2V8z"/><path d="M12 12v3"/></svg>
+    </button>
+    <span class="roundspacer" id="torchSpacer" aria-hidden="true"></span>
   </div>
-  <div class="cambottom">
-    <div class="statusrow"><span id="camSpin" class="spin big" aria-hidden="true"></span><p id="camStatus" aria-live="polite">Starting camera…</p></div>
-    <p id="camRead" class="small"></p>
+
+  <div class="camsheet" id="camSheet">
+    <div class="statusrow"><span id="camSpin" class="spin big" aria-hidden="true"></span>
+      <div><p id="camStatus" aria-live="polite">Starting camera…</p><p id="camRead" class="small"></p></div>
+    </div>
+    <ol class="steps" id="camSteps" aria-label="Scan progress">
+      <li data-s="1">Number</li><li data-s="2">Match card</li><li data-s="3">Prices</li>
+    </ol>
     <div id="camPicker" class="picker dark"></div>
-    <button id="camShot" class="btn sun">Read now</button>
-    <button id="camType" class="btn ghost light">Type it in instead</button>
+    <div class="row2">
+      <button id="camShot" class="btn ruby">Read now</button>
+      <button id="camType" class="btn outline light">Type it in</button>
+    </div>
+  </div>
+
+  <div class="foundsheet" id="foundSheet" hidden>
+    <i class="grab" aria-hidden="true"></i>
+    <div class="foundcard">
+      <img id="fImg" alt="">
+      <div>
+        <div class="matched"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg><span id="fHow">Matched by number</span></div>
+        <h2 id="fName"></h2>
+        <div id="fMeta" class="muted small"></div>
+      </div>
+    </div>
+    <div class="fprice"><span id="fLabel">Market price</span><strong id="fVal"></strong></div>
+    <div class="row2">
+      <button id="fNot" class="btn outline">Not this card</button>
+      <button id="fSee" class="btn ink grow">See all prices
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
+    </div>
   </div>
 </section>
 
 <!-- RESULT -->
 <section id="result" hidden>
-  <div class="wrap">
-    <div class="row topbar">
-      <button id="backHome" class="btn ghost">← Back</button>
-      <button id="scanAgain" class="btn red">Scan another</button>
-    </div>
-    <div class="resultgrid">
-      <div class="cardimg"><img id="rImg" alt=""></div>
-      <div>
-        <h2 id="rName"></h2>
-        <p id="rMeta" class="muted"></p>
-        <div class="value">
-          <span class="muted small statusrow left"><span id="rSpin" class="spin" aria-hidden="true" hidden></span><span id="rValLabel">TCGplayer market price</span></span>
-          <strong id="rVal"></strong>
-          <span id="rRange" class="muted small"></span>
-        </div>
-        <div id="rVariants" class="chips" role="group" aria-label="Card version"></div>
-        <button id="saveCard" class="btn sun">Save to collection</button>
-        <span id="saveMsg" class="muted small"></span>
+  <div class="rhero">
+    <div class="wrap">
+      <div class="rtop">
+        <button id="backHome" class="pill light">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>Back</button>
+        <button id="scanAgain" class="pill rubyfill">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.4"/></svg>Scan another</button>
       </div>
+      <div class="cardimg"><img id="rImg" alt=""></div>
+    </div>
+  </div>
+
+  <div class="wrap rbody">
+    <div>
+      <h1 id="rName"></h1>
+      <p id="rMeta" class="muted"></p>
     </div>
 
-    <div class="panel">
-      <h3>Prices</h3>
+    <div class="priceblock">
+      <span class="pblabel"><span id="rSpin" class="spin" aria-hidden="true" hidden></span><span id="rValLabel">TCGplayer market price</span></span>
+      <strong id="rVal"></strong>
+      <span id="rRange" class="pbsub"></span>
+      <div class="yours" id="rYoursRow"><span>Your copy (<b id="rYoursCond">NM</b><span id="rYoursQty"></span>)</span><strong id="rYours"></strong></div>
+    </div>
+
+    <div class="group" id="rVariantsWrap">
+      <span class="glabel">Printing</span>
+      <div id="rVariants" class="chips" role="group" aria-label="Printing"></div>
+    </div>
+
+    <div class="group">
+      <span class="glabel">Condition</span>
+      <div id="rCond" class="seg5" role="group" aria-label="Condition">
+        <button type="button" data-c="NM" aria-pressed="true" aria-label="Near mint">NM</button>
+        <button type="button" data-c="LP" aria-pressed="false" aria-label="Lightly played">LP</button>
+        <button type="button" data-c="MP" aria-pressed="false" aria-label="Moderately played">MP</button>
+        <button type="button" data-c="HP" aria-pressed="false" aria-label="Heavily played">HP</button>
+        <button type="button" data-c="DMG" aria-pressed="false" aria-label="Damaged">DMG</button>
+      </div>
+      <span class="muted small" id="rCondHelp"></span>
+    </div>
+
+    <div class="saverow">
+      <div class="stepper big" role="group" aria-label="Quantity">
+        <button type="button" id="rLess" aria-label="One fewer">−</button><b id="rQty" aria-live="polite">×1</b><button type="button" id="rMore" aria-label="One more">+</button>
+      </div>
+      <button id="saveCard" class="btn ruby grow">Add to collection</button>
+    </div>
+    <span id="saveMsg" class="muted small"></span>
+
+    <section class="box">
+      <div class="boxhead"><h2>All prices</h2><span id="rUpdated" class="muted small"></span></div>
       <table class="prices"><tbody id="rTable"></tbody></table>
-      <p id="rUpdated" class="muted small"></p>
-    </div>
+      <p class="muted small">Market price comes from recent sales. Listings are what sellers ask today.</p>
+    </section>
 
-    <div class="panel">
-      <h3>Check recent sales</h3>
+    <section>
+      <h2 class="h2">Check recent sales</h2>
       <div class="links" id="rLinks"></div>
-      <p class="muted small">Graded cards (PSA, CGC, BGS) sell for very different prices. Use eBay sold listings and PriceCharting for those.</p>
-    </div>
-    <p class="muted small" id="rNotRight">Wrong card? <button class="linkbtn" id="wrongCard">Search for it instead</button></p>
+      <p class="muted small">Graded cards (PSA, CGC, BGS) sell for very different prices — check eBay sold and PriceCharting for those.</p>
+    </section>
+
+    <p class="small" id="rNotRight">Wrong card? <button class="linkbtn" id="wrongCard">Search for it instead</button></p>
   </div>
 </section>
 

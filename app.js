@@ -466,6 +466,17 @@ if (typeof document !== 'undefined') {
   const NUM_CHARS = '0123456789/ABCDEFGHIJKLMNOPQRSTUVWXYZ';
 
   function setGuide(state) { $('#guide').className = 'guide ' + state; }
+  // Scan progress: 0 = looking for the number, 1 = number read, 2 = matching/pricing, 3 = done.
+  function setSteps(n) {
+    document.querySelectorAll('#camSteps li').forEach(li => {
+      const s = +li.dataset.s;
+      li.className = s <= n ? 'done' : (s === n + 1 ? 'on' : '');
+    });
+  }
+  function camMode(found) {
+    $('#camSheet').hidden = !!found; $('#guideHint').hidden = !!found; $('#foundSheet').hidden = !found;
+    $('#camTitle').textContent = found ? 'Card found' : 'Scan a card';
+  }
   function camStatus(t, sub, spin = true) {
     $('#camStatus').textContent = t;
     if (sub !== undefined) $('#camRead').textContent = sub;
@@ -475,6 +486,7 @@ if (typeof document !== 'undefined') {
   async function openCamera() {
     show('camera');
     $('#camPicker').innerHTML = ''; $('#freeze').hidden = true; setGuide('searching'); $('#camType').hidden = false; $('#camShot').hidden = false;
+    camMode(false); setSteps(0);
     camStatus('Starting camera…', '');
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       camStatus('This browser can’t use the camera here.', 'Open the site over https in Safari or Chrome.', false);
@@ -602,7 +614,7 @@ if (typeof document !== 'undefined') {
   function dbg(canvas, text) {
     if (!DEBUG) return;
     let box = $('#dbg');
-    if (!box) { box = document.createElement('div'); box.id = 'dbg'; box.style.cssText = 'margin-top:8px;font:12px monospace;text-align:left'; $('.cambottom').appendChild(box); }
+    if (!box) { box = document.createElement('div'); box.id = 'dbg'; box.style.cssText = 'margin-top:8px;font:12px monospace;text-align:left'; $('.camsheet').appendChild(box); }
     canvas.style.cssText = 'width:100%;background:#fff';
     box.innerHTML = ''; box.appendChild(canvas); box.appendChild(document.createTextNode(text.replace(/\s+/g, ' ').trim()));
   }
@@ -637,12 +649,13 @@ if (typeof document !== 'undefined') {
     // Need the same number twice within a few seconds so one misread can't pick the wrong card (Read now skips this).
     const seen = tallyVote(votes, label, Date.now());
     setGuide('reading');
+    setSteps(1);
     if (!force && seen < 2) { camStatus('Reading the card…', `#${label} — hold steady`); return; }
     const t = tried.get(label);
     if (!force && t && Date.now() - t < 10000) return;
     tried.set(label, Date.now());
 
-    camStatus('Checking prices…', `#${label}`);
+    camStatus('Checking prices…', `#${label}`); setSteps(2);
     let cards, words = [];
     try {
       if (!ni.total) { words = await readName(r); if (!words.length) { camStatus('Reading the card…', `#${label} — reading the name`); tried.delete(label); return; } }
@@ -653,20 +666,40 @@ if (typeof document !== 'undefined') {
       return;
     }
     if (!scanning) return;
-    if (!cards.length) { setGuide('searching'); camStatus('No match yet', `Read #${label} — keep the card steady in the box`); return; }
+    if (!cards.length) { setGuide('searching'); setSteps(0); camStatus('No match yet', `Read #${label} — keep the card steady in the box`); return; }
 
     scanning = false; clearTimeout(loopTimer);
     freezeFrame();
     setGuide('found'); $('#camType').hidden = true; $('#camShot').hidden = true;
+    setSteps(3);
     if (cards.length === 1) {
       camStatus('Found: ' + cards[0].name, `#${label} · ${cards[0].setName}`, false);
-      await wait(900);
-      closeCamera();
-      showResult(cards[0]);
+      showFound(cards[0], force ? 'Matched' : 'Matched by number');
     } else {
       camStatus('Which one is yours?', `${cards.length} cards match #${label}`, false);
       renderPicker($('#camPicker'), cards, c => { closeCamera(); showResult(c); });
     }
+  }
+
+  // "Card found" sheet: what was matched and its headline price, before opening the full result.
+  let foundCard = null;
+  function showFound(card, how) {
+    foundCard = card;
+    const p = priceFor(card, null), total = card.total ? '/' + card.total : '';
+    $('#fImg').src = card.thumb || card.image || ''; $('#fImg').alt = card.name || '';
+    $('#fName').textContent = card.name || '';
+    $('#fMeta').textContent = [card.setName, card.number && '#' + card.number + total, card.rarity].filter(Boolean).join(' · ');
+    $('#fHow').textContent = how;
+    $('#fLabel').textContent = REGION === 'eu' ? 'Cardmarket trend' : 'TCGplayer market';
+    $('#fVal').textContent = p.price != null ? money(p.price, p.currency) : 'See prices';
+    camMode(true);
+    setTimeout(() => $('#fSee').focus({ preventScroll: true }), 50);
+  }
+  function resumeScan() {
+    foundCard = null; camMode(false); $('#freeze').hidden = true; $('#camPicker').innerHTML = '';
+    $('#camType').hidden = false; $('#camShot').hidden = false;
+    setGuide('searching'); setSteps(0); camStatus('Fit the card inside the box', 'Looking for the card number…');
+    if (stream) { scanning = true; votes = []; forceRead = false; startedAt = Date.now(); loop(); }
   }
 
   function freezeFrame() {
@@ -686,7 +719,16 @@ if (typeof document !== 'undefined') {
   }
 
   /* ---------- Result ---------- */
-  let current = null, currentVariant = null;
+  let current = null, currentVariant = null, rCond = 'NM', rQty = 1, rBest = null, rCur = 'USD';
+  function paintYours() {
+    document.querySelectorAll('#rCond button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.c === rCond)));
+    $('#rQty').textContent = '×' + rQty;
+    $('#rYoursCond').textContent = rCond;
+    $('#rYoursQty').textContent = rQty > 1 ? ' ×' + rQty : '';
+    $('#rYoursRow').hidden = rBest == null;
+    if (rBest != null) $('#rYours').textContent = '≈ ' + money(rBest * COND[rCond] * rQty, rCur);
+    $('#rCondHelp').textContent = COND_NAMES[rCond] + (COND[rCond] < 1 ? ` — about ${Math.round(COND[rCond] * 100)}% of the near-mint price` : ' — full market price');
+  }
 
   function resultLoading(on, msg) {
     $('#rSpin').hidden = !on;
@@ -700,6 +742,7 @@ if (typeof document !== 'undefined') {
     show('result');
     const tok = ++showTok;
     current = card; currentVariant = preferVariant || null;
+    rCond = 'NM'; rQty = 1; rBest = null; paintYours();
     $('#saveMsg').textContent = ''; $('#rTable').innerHTML = ''; $('#rVariants').innerHTML = ''; $('#rLinks').innerHTML = ''; $('#rUpdated').textContent = '';
     $('#rName').textContent = card.name || ''; $('#rMeta').textContent = card.setName || '';
     $('#rImg').src = card.image || card.thumb || ''; $('#rImg').alt = card.name || '';
@@ -769,6 +812,7 @@ if (typeof document !== 'undefined') {
     if (c.image) $('#rImg').src = c.image;
 
     const v = opts.find(x => x.key === currentVariant) || opts[0];
+    rBest = v ? (eu ? (v.trend || v.avg) : v.best) : null; rCur = eu ? 'EUR' : 'USD';
     if (v && !eu) {
       $('#rValLabel').textContent = `TCGplayer ${v.market ? 'market price' : 'listing price'} · ${v.name}`;
       $('#rVal').textContent = money(v.best);
@@ -785,6 +829,8 @@ if (typeof document !== 'undefined') {
 
     $('#rVariants').innerHTML = opts.length > 1 ? opts.map(x =>
       `<button type="button" data-k="${esc(x.key)}" aria-pressed="${x.key === (v && v.key)}">${esc(x.name || 'Standard')}</button>`).join('') : '';
+    $('#rVariantsWrap').hidden = opts.length < 2;
+    paintYours();
 
     const rows = [];
     for (const x of vars) {
@@ -886,7 +932,7 @@ if (typeof document !== 'undefined') {
     const p = priceFor(current, currentVariant);
     const same = col.find(x => x.refs && current.refs && x.refs[0] && current.refs[0] && x.refs[0].id === current.refs[0].id && (x.variant || null) === (p.variant || null));
     if (same) {
-      same.qty = Math.min(999, qtyOf(same) + 1); Object.assign(same, p, { checked: today() });
+      same.qty = Math.min(999, qtyOf(same) + rQty); same.cond = rCond; Object.assign(same, p, { checked: today() });
       saveCol(); renderCol();
       $('#saveMsg').textContent = `Already saved — now ×${qtyOf(same)} ✓`;
       return;
@@ -895,7 +941,7 @@ if (typeof document !== 'undefined') {
       id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
       refs: current.refs, name: current.name, set: current.setName,
       number: (current.number || '') + (current.total ? '/' + current.total : ''),
-      image: current.image || '', thumb: current.thumb || '', ...p, checked: today()
+      image: current.image || '', thumb: current.thumb || '', ...p, cond: rCond, qty: rQty, checked: today()
     });
     saveCol(); renderCol();
     $('#saveMsg').textContent = 'Saved ✓';
@@ -987,7 +1033,31 @@ if (typeof document !== 'undefined') {
   });
   paintRegion();
 
+  /* ---------- Night mode ---------- */
+  // Follows the phone's setting until the moon button is used; the choice is remembered.
+  const TKEY = 'card-scanner-theme';
+  const darkQuery = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+  const isDark = () => { const t = document.documentElement.dataset.theme; return t ? t === 'dark' : !!(darkQuery && darkQuery.matches); };
+  function paintTheme() {
+    const d = isDark();
+    $('#themeBtn').setAttribute('aria-pressed', String(d));
+    $('#themeBtn').setAttribute('aria-label', d ? 'Switch to day mode' : 'Switch to night mode');
+  }
+  $('#themeBtn').addEventListener('click', () => {
+    const next = isDark() ? 'light' : 'dark';
+    document.documentElement.dataset.theme = next;
+    try { localStorage.setItem(TKEY, next); } catch (e) {}
+    paintTheme();
+  });
+  if (darkQuery && darkQuery.addEventListener) darkQuery.addEventListener('change', paintTheme);
+  paintTheme();
+
   /* ---------- Wiring ---------- */
+  $('#fSee').addEventListener('click', () => { const c = foundCard; if (!c) return; closeCamera(); showResult(c); });
+  $('#fNot').addEventListener('click', resumeScan);
+  $('#rCond').addEventListener('click', e => { const b = e.target.closest('button[data-c]'); if (!b) return; rCond = b.dataset.c; paintYours(); });
+  $('#rLess').addEventListener('click', () => { rQty = Math.max(1, rQty - 1); paintYours(); });
+  $('#rMore').addEventListener('click', () => { rQty = Math.min(999, rQty + 1); paintYours(); });
   $('#startScan').addEventListener('click', openCamera);
   $('#scanAgain').addEventListener('click', openCamera);
   $('#closeCam').addEventListener('click', () => { closeCamera(); show('home'); renderCol(); });
