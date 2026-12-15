@@ -4,6 +4,10 @@
 
 const PTCG = 'https://api.pokemontcg.io/v2';
 const TCGDEX = 'https://api.tcgdex.net/v2/en';
+// Other card languages TCGdex has (used when an English card isn't found, or when you pick a language).
+const LANGS = ['ja', 'fr', 'de', 'es', 'it', 'pt-br', 'ko', 'zh-tw'];
+const LANG_NAMES = { en: 'English', ja: 'Japanese', fr: 'French', de: 'German', es: 'Spanish', it: 'Italian', 'pt-br': 'Portuguese', ko: 'Korean', 'zh-tw': 'Chinese' };
+const tcgBase = lang => (!lang || lang === 'en') ? TCGDEX : `https://api.tcgdex.net/v2/${lang}`;
 
 /* ================= Pure helpers (also unit-tested in Node) ================= */
 
@@ -93,7 +97,7 @@ function printingLabel(e, allStamped) {
   const parts = [e.subtype, e.size && e.size !== 'standard' ? e.size : '', allStamped ? (e.stamps || []).join(' ') : ''].filter(Boolean);
   return titleCase(parts.join(' ')) || titleCase(e.type) || 'Other';
 }
-function fromTcgdex(c) {
+function fromTcgdex(c, lang = 'en') {
   if (!c) return null;
   const entries = [];
   for (const d of Array.isArray(c.variants_detailed) ? c.variants_detailed : [])
@@ -137,7 +141,7 @@ function fromTcgdex(c) {
     name: c.name || '', number: c.localId || '', total: cc.official || cc.total || '',
     setName: (c.set && c.set.name) || '', rarity: c.rarity || '', artist: c.illustrator || '',
     image: c.image ? c.image + '/high.webp' : '', thumb: c.image ? c.image + '/low.webp' : '',
-    refs: [{ src: 'tcgdex', id: c.id }],
+    refs: [{ src: 'tcgdex', id: c.id, ...(lang !== 'en' ? { lang } : {}) }], lang,
     tcg: tRows.length ? {
       updated: tUpdated, url: '',
       variants: cleanVariants(tRows.map(r => ({
@@ -316,10 +320,43 @@ function tallyVote(votes, label, now, ttl = 4000) {
   return votes.filter(v => v.label === label).length;
 }
 
+// ----- Graded slabs: read the label (PSA, BGS, CGC, ...) for the grade, card number and name -----
+const LABEL_NOISE = /\b(POKEMON|POKÉMON|GAME|CARDS?|TCG|GEM|MT|MINT|PSA|BGS|BECKETT|CGC|SGC|TAG|ACE|AGS|GRADING|SERVICES|HOLO|FOIL|REVERSE|1ST|EDITION|SHADOWLESS|UNLIMITED|JAPANESE|ENGLISH|PROMO|CERT|LABEL|PRISTINE|NEAR|EXCELLENT|GOOD|FAIR|POOR)\b/g;
+function parseSlabLabel(text) {
+  const up = String(text || '').toUpperCase().replace(/[|_]/g, ' ');
+  const gm = up.match(/\b(PSA|BGS|BECKETT|CGC|SGC|TAG|AGS|ACE)\b/);
+  const gr = up.match(/\b(GEM\s*(?:MT|MINT)|PRISTINE|MINT|NM[\s-]*MT|NEAR\s*MINT|EX[\s-]*MT|EXCELLENT|VG[\s-]*EX|VERY\s*GOOD|GOOD|FAIR|POOR|NM|EX|VG)\s*\+?\s*(10|[1-9](?:\.5)?)\b/);
+  if (!gm && !(gr && /POKEMON|POKÉMON/.test(up))) return { slab: false };
+  let num = '', total = null;
+  const pn = /\//.test(up) ? parseNumber(up) : null;
+  if (pn) { num = pn.num; total = pn.total; }
+  else { const h = up.match(/#\s*([A-Z]{0,3}\d{1,3}[A-Z]?)(?![A-Z0-9])/); if (h) num = h[1]; }
+  // The card name usually follows "#number" on the label; otherwise use whatever words are left.
+  const after = up.match(/#\s*[A-Z]{0,3}\d{1,3}[A-Z]?\s*[-:]?\s*([A-Z][A-Z0-9 .'’\-]{2,})/);
+  const source = (after ? after[1] : up).replace(LABEL_NOISE, ' ').replace(/-/g, ' ');
+  return {
+    slab: true, grader: gm ? (gm[1] === 'BECKETT' ? 'BGS' : gm[1]) : '', grade: gr ? gr[2] : '',
+    num, total, words: nameWords(source), text: up
+  };
+}
+
+// If the label names the set ("BASE SET"), keep only cards from sets whose name words all appear on it.
+function narrowBySetName(cards, text) {
+  if (!text || cards.length < 2) return cards;
+  const have = new Set(String(text).toUpperCase().match(/[A-Z0-9]+/g) || []);
+  const hit = cards.filter(c => {
+    const ws = (String(c.setName || '').toUpperCase().match(/[A-Z0-9]+/g) || []);
+    return ws.length && ws.every(w => have.has(w));
+  });
+  if (!hit.length) return cards;
+  const longest = Math.max(...hit.map(c => String(c.setName).length));
+  return hit.filter(c => String(c.setName).length === longest);
+}
+
 if (typeof module !== 'undefined') {
   module.exports = { cleanDigits, parseNumber, numberVariants, bareNumber, nameWords, variantName, fromTcgdex, fromPtcg,
     mergeCards, matchNumber, matchName, ptcgQuery, cardKey, regionFromLangs, cmList, condValue, unitValue, qtyOf, condOf, toCsv,
-    parseSetCodes, narrowBySet, adaptiveBinarize, sharpness, tallyVote };
+    parseSetCodes, narrowBySet, adaptiveBinarize, sharpness, tallyVote, parseSlabLabel, narrowBySetName };
 }
 
 /* ================= App ================= */
@@ -357,19 +394,20 @@ if (typeof document !== 'undefined') {
   const sourceErrors = { ptcg: null, tcgdex: null };
   function noteErr(src, e) { sourceErrors[src] = (e && e.name === 'AbortError') ? 'timed out' : ((e && e.message) || 'failed'); console.warn(src, e); }
 
-  // TCGdex set sizes, cached for a day.
-  let setsP = null;
-  function tcgdexSets() {
-    if (!setsP) {
-      setsP = (async () => {
-        try { const c = JSON.parse(localStorage.getItem('tcgdex-sets') || 'null'); if (c && Date.now() - c.t < 864e5) return new Map(c.v); } catch (e) {}
-        const list = await getJSON(`${TCGDEX}/sets`);
-        const v = (list || []).map(s => [s.id, { name: s.name, official: (s.cardCount || {}).official, total: (s.cardCount || {}).total }]);
-        try { localStorage.setItem('tcgdex-sets', JSON.stringify({ t: Date.now(), v })); } catch (e) {}
+  // TCGdex set sizes per language, cached for a day.
+  const setsPs = {};
+  function tcgdexSets(lang = 'en') {
+    if (!setsPs[lang]) {
+      setsPs[lang] = (async () => {
+        const key = lang === 'en' ? 'tcgdex-sets' : 'tcgdex-sets-' + lang;
+        try { const c = JSON.parse(localStorage.getItem(key) || 'null'); if (c && Date.now() - c.t < 864e5) return new Map(c.v); } catch (e) {}
+        const list = await getJSON(`${tcgBase(lang)}/sets`);
+        const v = (list || []).map(st => [st.id, { name: st.name, official: (st.cardCount || {}).official, total: (st.cardCount || {}).total }]);
+        try { localStorage.setItem(key, JSON.stringify({ t: Date.now(), v })); } catch (e) {}
         return new Map(v);
-      })().catch(e => { setsP = null; throw e; });
+      })().catch(e => { delete setsPs[lang]; throw e; });
     }
-    return setsP;
+    return setsPs[lang];
   }
 
   async function ptcgSearch(ni, words) {
@@ -380,22 +418,23 @@ if (typeof document !== 'undefined') {
     return ((r && r.data) || []).map(fromPtcg);
   }
 
-  async function tcgdexSearch(ni, words) {
+  async function tcgdexSearch(ni, words, lang = 'en') {
+    const base = tcgBase(lang);
     let brief = [];
     if (ni) {
       // TCGdex's `localId=eq:N` search now returns nothing, so look cards up by id (set id + number) when the set size is known,
       // and otherwise search by name + number and keep exact number matches.
       const T = totalDigits(ni.total), numeric = T && !/^[A-Z]/i.test(String(ni.total)), bare = bareNumber(ni.num);
-      const sets = numeric ? await tcgdexSets().catch(() => null) : null;
+      const sets = numeric ? await tcgdexSets(lang).catch(() => null) : null;
       if (sets) {
         const sids = [...sets].filter(([, st]) => String(st.official) === T || String(st.total) === T).map(([id]) => id);
         const got = await Promise.all(sids.flatMap(sid => numberVariants(ni.num).map(v =>
-          getJSON(`${TCGDEX}/cards/${encodeURIComponent(sid + '-' + v)}`).catch(() => null))));
+          getJSON(`${base}/cards/${encodeURIComponent(sid + '-' + v)}`).catch(() => null))));
         brief = got.filter(Boolean).map(c => ({ id: c.id, localId: c.localId, name: c.name }));
       }
       if (!brief.length && words && words.length) {
         const lists = await Promise.all(words.map(w =>
-          getJSON(`${TCGDEX}/cards?name=${encodeURIComponent(w)}&localId=${encodeURIComponent(bare)}`).catch(() => [])));
+          getJSON(`${base}/cards?name=${encodeURIComponent(w)}&localId=${encodeURIComponent(bare)}`).catch(() => [])));
         brief = lists.flat().filter(b => b && bareNumber(b.localId) === bare);
         if (sets) brief = brief.filter(b => {
           const sid = b.id.slice(0, b.id.length - String(b.localId).length - 1), st = sets.get(sid);
@@ -408,18 +447,34 @@ if (typeof document !== 'undefined') {
         if (named.length || !ni.total) brief = named;
       }
     } else if (words && words.length) {
-      brief = (await getJSON(`${TCGDEX}/cards?name=${encodeURIComponent(words[0])}&pagination:page=1&pagination:itemsPerPage=40`)) || [];
+      brief = (await getJSON(`${base}/cards?name=${encodeURIComponent(words[0])}&pagination:page=1&pagination:itemsPerPage=40`)) || [];
     }
     const seen = new Set();
     brief = brief.filter(b => b && !seen.has(b.id) && seen.add(b.id)).slice(0, ni ? 8 : 40);
     sourceErrors.tcgdex = null;
-    if (!ni) return brief.map(b => ({ ...fromTcgdex({ ...b, set: null }), partial: true }));
-    const full = await Promise.all(brief.map(b => getJSON(`${TCGDEX}/cards/${encodeURIComponent(b.id)}`).catch(() => null)));
-    return full.filter(Boolean).map(fromTcgdex);
+    if (!ni) return brief.map(b => ({ ...fromTcgdex({ ...b, set: null }, lang), partial: true }));
+    const full = await Promise.all(brief.map(b => getJSON(`${base}/cards/${encodeURIComponent(b.id)}`).catch(() => null)));
+    return full.filter(Boolean).map(x => fromTcgdex(x, lang));
   }
 
-  // Look a card up in both sources at once and merge.
-  async function lookup(ni, words) {
+  // Search one non-English language on TCGdex.
+  async function langSearch(ni, words, lang) {
+    const found = await tcgdexSearch(ni, words, lang);
+    if (!ni) return found; // name-only results are partial and can't be number-checked yet
+    let cards = matchNumber(found.filter(c => !c.partial), ni);
+    if (words && words.length) cards = matchName(cards, words);
+    return cards;
+  }
+  // Try every other language at once; used when no English card matches.
+  async function lookupOtherLanguages(ni, words) {
+    if (ni && (!ni.total || /^[A-Z]/i.test(String(ni.total)))) return [];
+    const lists = await Promise.allSettled(LANGS.map(l => langSearch(ni, words, l)));
+    return lists.flatMap(x => x.status === 'fulfilled' ? x.value : []);
+  }
+
+  // Look a card up in both sources at once and merge. `lang`: leave empty for English first, then other languages if nothing matches.
+  async function lookup(ni, words, lang) {
+    if (lang && lang !== 'en') return langSearch(ni, words, lang);
     const [a, b] = await Promise.allSettled([ptcgSearch(ni, words), tcgdexSearch(ni, words)]);
     if (a.status === 'rejected') noteErr('ptcg', a.reason);
     if (b.status === 'rejected') noteErr('tcgdex', b.reason);
@@ -429,6 +484,10 @@ if (typeof document !== 'undefined') {
     if (ni) cards = matchNumber(cards, ni);
     cards = matchName(cards, words);
     if (!ni && !cards.length && partial.length) return partial; // name-only search when pokemontcg.io is down
+    if (!cards.length && !lang && (ni || (words && words.length))) {
+      const other = await lookupOtherLanguages(ni, words).catch(() => []);
+      if (other.length) return other;
+    }
     return cards;
   }
 
@@ -439,7 +498,7 @@ if (typeof document !== 'undefined') {
     await Promise.all(refs.map(async r => {
       const c = await (r.src === 'ptcg'
         ? getJSON(`${PTCG}/cards/${encodeURIComponent(r.id)}`, 8000).then(x => fromPtcg(x && x.data))
-        : getJSON(`${TCGDEX}/cards/${encodeURIComponent(r.id)}`, 8000).then(fromTcgdex)).catch(() => null);
+        : getJSON(`${tcgBase(r.lang)}/cards/${encodeURIComponent(r.id)}`, 8000).then(x => fromTcgdex(x, r.lang || 'en'))).catch(() => null);
       if (c) { got.push(c); if (onUpdate) onUpdate(mergeCards(got)[0]); }
     }));
     return mergeCards(got)[0] || null;
@@ -458,11 +517,15 @@ if (typeof document !== 'undefined') {
 
   /* ---------- Camera ---------- */
   let stream = null, scanning = false, loopTimer = null, torchOn = false, startedAt = 0;
-  let votes = [], forceRead = false, bestSharp = 0, blurSkips = 0, cycle = 0, attempt = 0, good = null, goodMiss = 0, curParams = '';
+  let votes = [], forceRead = false, bestSharp = 0, blurSkips = 0, cycle = 0, attempt = 0, good = null, goodMiss = 0, curParams = '', slabSeen = false;
   const tried = new Map();
   const DEBUG = /[?&]debug\b/.test((typeof location !== 'undefined' && location.search) || '');
-  // The number is bottom-left on modern cards and bottom-right on older ones; two image treatments cope with glare and dark cards.
-  const COMBOS = [{ x: 0, mode: 'stretch' }, { x: 0.42, mode: 'stretch' }, { x: 0, mode: 'adaptive' }, { x: 0.42, mode: 'adaptive' }];
+  // The number is bottom-left on modern cards and bottom-right on older ones. Image treatments: plain contrast stretch, local-contrast
+  // black/white (glare, uneven light), inverted (light text on dark cards) and a finer local-contrast pass (thin text).
+  const COMBOS = [
+    { x: 0, mode: 'stretch' }, { x: 0.42, mode: 'stretch' }, { x: 0, mode: 'adaptive' }, { x: 0.42, mode: 'adaptive' },
+    { x: 0, mode: 'invert' }, { x: 0.42, mode: 'invert' }, { x: 0, mode: 'adaptive2' }, { x: 0.42, mode: 'adaptive2' }
+  ];
   const NUM_CHARS = '0123456789/ABCDEFGHIJKLMNOPQRSTUVWXYZ';
 
   function setGuide(state) { $('#guide').className = 'guide ' + state; }
@@ -516,7 +579,7 @@ if (typeof document !== 'undefined') {
     if (!stream) return;
     tcgdexSets().catch(() => {});
     camStatus('Fit the card inside the box', 'Checking for the card number…');
-    scanning = true; votes = []; forceRead = false; bestSharp = 0; blurSkips = 0; good = null; goodMiss = 0; startedAt = Date.now(); tried.clear();
+    scanning = true; votes = []; forceRead = false; bestSharp = 0; blurSkips = 0; good = null; goodMiss = 0; slabSeen = false; startedAt = Date.now(); tried.clear();
     loop();
   }
 
@@ -533,7 +596,7 @@ if (typeof document !== 'undefined') {
       const force = forceRead; forceRead = false;
       const r = await readFrame(force);
       if (scanning) {
-        if (r) await handleRead(r, force);
+        if (r) await (r.slab ? handleSlab(r, force) : handleRead(r, force));
         else if (force) camStatus('Still can’t read the number', 'Try more light, less glare, a steadier hand — or tap “Type it in”');
         else if (Date.now() - startedAt > 12000) camStatus('Can’t read the number yet', 'Move closer so the card fills the box, add light, avoid glare — or tap “Read now” or “Type it in”');
       }
@@ -571,9 +634,15 @@ if (typeof document !== 'undefined') {
     acc = 0; for (let i = 255; i >= 0; i--) { acc += hist[i]; if (acc > n * 0.02) { hi = i; break; } }
     const span = Math.max(40, hi - lo);
     for (let i = 0; i < p.length; i += 4) { const g = Math.max(0, Math.min(255, (p[i] - lo) * 255 / span)); p[i] = p[i + 1] = p[i + 2] = g; }
-    if (mode === 'adaptive') {
+    if (mode === 'invert') {
+      for (let i = 0; i < p.length; i += 4) p[i] = p[i + 1] = p[i + 2] = 255 - p[i];
+      ctx.putImageData(d, 0, 0);
+      return c;
+    }
+    if (mode === 'adaptive' || mode === 'adaptive2') {
+      const fine = mode === 'adaptive2';
       const gray = new Uint8Array(n); for (let i = 0; i < n; i++) gray[i] = p[i * 4];
-      const bw = adaptiveBinarize(gray, c.width, c.height, Math.max(15, (c.height / 3) | 1), 0.85);
+      const bw = adaptiveBinarize(gray, c.width, c.height, fine ? Math.max(11, (c.height / 6) | 1) : Math.max(15, (c.height / 3) | 1), fine ? 0.92 : 0.85);
       for (let i = 0; i < n; i++) p[i * 4] = p[i * 4 + 1] = p[i * 4 + 2] = bw[i];
       ctx.putImageData(d, 0, 0);
       // white margin around the text helps the reader
@@ -586,11 +655,12 @@ if (typeof document !== 'undefined') {
     return c;
   }
 
-  async function ocr(canvas, psm, whitelist) {
+  async function ocrData(canvas, psm, whitelist) {
     const w = await getWorker(), key = psm + '|' + whitelist;
     if (key !== curParams) { await w.setParameters({ tessedit_pageseg_mode: psm, tessedit_char_whitelist: whitelist }); curParams = key; }
-    return (await w.recognize(canvas)).data.text || '';
+    return (await w.recognize(canvas)).data;
   }
+  async function ocr(canvas, psm, whitelist) { return (await ocrData(canvas, psm, whitelist)).text || ''; }
 
   // How sharp the number strip is right now (cheap, on a small copy), so blurry frames aren't wasted on the text reader.
   function stripSharpness(r) {
@@ -603,12 +673,15 @@ if (typeof document !== 'undefined') {
     return sharpness(g, w, h);
   }
 
-  // Mostly re-use the treatment that last worked, and keep trying the others now and then.
-  function pickCombo() {
+  // Mostly re-use the treatment that last worked; now and then try the others, look for the number anywhere in the box, or read a slab label.
+  function pickStep() {
     attempt++;
-    if (good && attempt % 3 !== 0) return good;
+    if (slabSeen && attempt % 2 === 0) return { label: true };
+    if (good && attempt % 3 !== 0) return { cb: good };
+    if (!good && attempt % 7 === 0) return { locate: true };
+    if (!good && attempt % 7 === 4) return { label: true };
     cycle = (cycle + 1) % COMBOS.length;
-    return COMBOS[cycle];
+    return { cb: COMBOS[cycle] };
   }
 
   function dbg(canvas, text) {
@@ -619,7 +692,51 @@ if (typeof document !== 'undefined') {
     box.innerHTML = ''; box.appendChild(canvas); box.appendChild(document.createTextNode(text.replace(/\s+/g, ' ').trim()));
   }
 
-  // Read the collector number from the bottom strip. `force` (the Read now button) tries every treatment on this frame.
+  // Find the number wherever it is in the box (a card inside a graded slab, a card held off-centre), then zoom in on it.
+  async function locateNumber(r) {
+    const whole = grab(r, 0, 0, 1, 1, 1200, 'stretch');
+    const data = await ocrData(whole, '11', NUM_CHARS);
+    dbg(whole, 'locate: ' + (data.text || ''));
+    const ws = (data.words || []).filter(x => x && x.text && x.bbox);
+    for (let i = 0; i < ws.length; i++) {
+      let text = '', box = null;
+      for (let j = i; j < Math.min(ws.length, i + 3); j++) {
+        const b = ws[j].bbox, h = b.y1 - b.y0;
+        if (box && Math.abs((b.y0 + b.y1) / 2 - (box.y0 + box.y1) / 2) > h * 0.6) break; // next word is on another line
+        text += ws[j].text;
+        box = box ? { x0: Math.min(box.x0, b.x0), y0: Math.min(box.y0, b.y0), x1: Math.max(box.x1, b.x1), y1: Math.max(box.y1, b.y1) } : { ...b };
+        const ni = parseNumber(text);
+        if (ni) return refineNumber(r, whole, box, ni, data.text || '');
+      }
+    }
+    return null;
+  }
+  // Re-read the spot where the number was found, close up, for a cleaner result.
+  async function refineNumber(r, whole, box, ni, coarseText) {
+    const h = box.y1 - box.y0, W = whole.width, H = whole.height;
+    const x0 = Math.max(0, box.x0 - h * 1.5), x1 = Math.min(W, box.x1 + h * 1.5), y0 = Math.max(0, box.y0 - h * 0.8), y1 = Math.min(H, box.y1 + h * 0.8);
+    for (const mode of ['adaptive', 'stretch']) {
+      const tight = grab(r, x0 / W, y0 / H, (x1 - x0) / W, (y1 - y0) / H, 900, mode);
+      const text = await ocr(tight, '7', NUM_CHARS);
+      dbg(tight, `zoom ${mode}: ${text}`);
+      const better = parseNumber(text);
+      if (better) { better.setCodes = parseSetCodes(text + ' ' + coarseText); return better; }
+    }
+    ni.setCodes = parseSetCodes(coarseText);
+    return ni;
+  }
+
+  // Graded slab: the label across the top has the grade, number and name in large clean print.
+  async function readLabel(r) {
+    const top = grab(r, 0.03, 0, 0.94, 0.27, 1400, 'stretch');
+    const text = await ocr(top, '6', '');
+    dbg(top, 'label: ' + text);
+    const info = parseSlabLabel(text);
+    if (info.slab) slabSeen = true;
+    return info.slab && (info.num || info.words.length) ? info : null;
+  }
+
+  // Read the collector number from the bottom strip. `force` (the Read now button) tries every method on this frame.
   async function readFrame(force) {
     const r = guideInVideo(); if (!r) return null;
     if (!force) {
@@ -628,13 +745,24 @@ if (typeof document !== 'undefined') {
       if (sh < bestSharp * 0.4 && blurSkips < 3) { blurSkips++; camStatus('Focusing…', 'Hold steady'); return null; }
       blurSkips = 0;
     }
-    for (const cb of force ? COMBOS : [pickCombo()]) {
-      const strip = grab(r, cb.x, 0.85, 0.58, 0.145, 1600, cb.mode);
-      const text = await ocr(strip, '11', NUM_CHARS);
-      dbg(strip, `${cb.mode} ${cb.x ? 'right' : 'left'}: ${text}`);
-      const ni = parseNumber(text);
-      if (ni) { ni.setCodes = parseSetCodes(text); good = cb; goodMiss = 0; return { ni, r }; }
-      if (good === cb && ++goodMiss >= 4) { good = null; goodMiss = 0; }
+    const steps = force ? [...COMBOS.map(cb => ({ cb })), { locate: true }, { label: true }] : [pickStep()];
+    for (const st of steps) {
+      if (force) camStatus('Reading…', 'Trying another way');
+      if (st.cb) {
+        const cb = st.cb;
+        const strip = grab(r, cb.x, 0.85, 0.58, 0.145, 1600, cb.mode);
+        const text = await ocr(strip, '11', NUM_CHARS);
+        dbg(strip, `${cb.mode} ${cb.x ? 'right' : 'left'}: ${text}`);
+        const ni = parseNumber(text);
+        if (ni) { ni.setCodes = parseSetCodes(text); good = cb; goodMiss = 0; return { ni, r }; }
+        if (good === cb && ++goodMiss >= 4) { good = null; goodMiss = 0; }
+      } else if (st.locate) {
+        const ni = await locateNumber(r);
+        if (ni) return { ni, r };
+      } else if (st.label) {
+        const slab = await readLabel(r);
+        if (slab) return { ni: null, slab, r };
+      }
     }
     return null;
   }
@@ -668,15 +796,42 @@ if (typeof document !== 'undefined') {
     if (!scanning) return;
     if (!cards.length) { setGuide('searching'); setSteps(0); camStatus('No match yet', `Read #${label} — keep the card steady in the box`); return; }
 
+    return present(cards, `#${label}`);
+  }
+
+  async function handleSlab({ slab, r }, force) {
+    const what = `${slab.grader || 'Graded'}${slab.grade ? ' ' + slab.grade : ''}`;
+    const key = `slab|${slab.num}|${slab.words.join(',')}`;
+    const seen = tallyVote(votes, key, Date.now());
+    setGuide('reading');
+    if (!force && seen < 2) { camStatus('Graded card spotted', `${what} — hold steady`); return; }
+    const t = tried.get(key);
+    if (!force && t && Date.now() - t < 10000) return;
+    tried.set(key, Date.now());
+    camStatus('Checking prices…', what);
+    let cards;
+    try {
+      cards = narrowBySetName(await lookup(slab.num ? { num: slab.num, total: slab.total || null } : null, slab.words), slab.text);
+    } catch (e) {
+      camStatus('Can’t reach the price services', 'Check your internet connection', false);
+      return;
+    }
+    if (!scanning) return;
+    if (!cards.length) { setGuide('searching'); camStatus('No match yet', `Read ${what} — try “Read now” or “Type it in”`); return; }
+    const graded = [slab.grader, slab.grade].filter(Boolean).join(' ');
+    return present(cards.map(c => ({ ...c, graded })), what);
+  }
+
+  async function present(cards, what) {
     scanning = false; clearTimeout(loopTimer);
     freezeFrame();
     setGuide('found'); $('#camType').hidden = true; $('#camShot').hidden = true;
     setSteps(3);
     if (cards.length === 1) {
-      camStatus('Found: ' + cards[0].name, `#${label} · ${cards[0].setName}`, false);
+      camStatus('Found: ' + cards[0].name, `${what} · ${cards[0].setName}`, false);
       showFound(cards[0], force ? 'Matched' : 'Matched by number');
     } else {
-      camStatus('Which one is yours?', `${cards.length} cards match #${label}`, false);
+      camStatus('Which one is yours?', `${cards.length} cards match ${what}`, false);
       renderPicker($('#camPicker'), cards, c => { closeCamera(); showResult(c); });
     }
   }
@@ -714,7 +869,7 @@ if (typeof document !== 'undefined') {
   function renderPicker(el, cards, onPick) {
     el.innerHTML = cards.map((c, i) => `<button type="button" data-i="${i}">
       <img src="${esc(c.thumb)}" alt="" loading="lazy">
-      <b>${esc(c.name)}</b>${esc(c.setName)}${c.number ? ' · #' + esc(c.number) + (c.total ? '/' + esc(c.total) : '') : ''}</button>`).join('');
+      <b>${esc(c.name)}</b>${c.lang && c.lang !== 'en' ? `<i class="lang">${esc(LANG_NAMES[c.lang] || c.lang)}</i> ` : ''}${esc(c.setName)}${c.number ? ' · #' + esc(c.number) + (c.total ? '/' + esc(c.total) : '') : ''}</button>`).join('');
     el.onclick = e => { const b = e.target.closest('button[data-i]'); if (b) onPick(cards[+b.dataset.i]); };
   }
 
@@ -748,12 +903,13 @@ if (typeof document !== 'undefined') {
     $('#rImg').src = card.image || card.thumb || ''; $('#rImg').alt = card.name || '';
     resultLoading(true);
     const base = card.partial ? null : card;
+    const keep = c => (card.graded ? { ...c, graded: card.graded } : c);
     // Show prices as soon as any source has them for this region, then keep merging in the rest.
     const early = m => {
       if (tok !== showTok || !m) return;
       const merged = base ? mergeCards([m, base])[0] : m;
       if (!hasRegionPrice(merged)) return;
-      current = merged; resultLoading(false);
+      current = keep(merged); resultLoading(false);
       if (!currentVariant) currentVariant = defaultVariant(current);
       renderResult();
     };
@@ -764,13 +920,13 @@ if (typeof document !== 'undefined') {
       if (fresh) full = mergeCards([fresh, ...(full ? [full] : [])])[0];
       // If neither source had prices for this printing, try the other source by number.
       if (full && !hasTcg(full) && !hasCm(full) && full.number) {
-        const more = await lookup({ num: full.number, total: full.total ? String(full.total) : null }, [full.name.split(' ')[0]]).catch(() => []);
+        const more = await lookup({ num: full.number, total: full.total ? String(full.total) : null }, [full.name.split(' ')[0]], full.lang || 'en').catch(() => []);
         if (tok !== showTok) return;
         const same = more.filter(m => cardKey(m) === cardKey(full));
         if (same.length) full = mergeCards([full, ...same])[0];
       }
       if (!full) throw new Error('not found');
-      current = full;
+      current = keep(full);
     } catch (e) {
       if (tok !== showTok) return;
       resultLoading(false);
@@ -791,7 +947,7 @@ if (typeof document !== 'undefined') {
   }
 
   function renderLinks(c) {
-    const q = `${c.name} ${c.number || ''}${c.total ? '/' + c.total : ''} ${c.setName || ''}`.replace(/\s+/g, ' ').trim();
+    const q = `${c.name} ${c.number || ''}${c.total ? '/' + c.total : ''} ${c.setName || ''} ${c.graded || ''}`.replace(/\s+/g, ' ').trim();
     const qs = encodeURIComponent(q);
     $('#rLinks').innerHTML = [
       ['TCGplayer', (c.tcg && c.tcg.url) || `https://www.tcgplayer.com/search/pokemon/product?productLineName=pokemon&q=${qs}`],
@@ -808,7 +964,7 @@ if (typeof document !== 'undefined') {
     const cms = eu ? cmList(c).filter(x => x.trend || x.avg) : [];
     const opts = eu ? cms : vars; // printings the user can switch between
     $('#rName').textContent = c.name;
-    $('#rMeta').textContent = [c.setName, c.number && `#${c.number}${c.total ? '/' + c.total : ''}`, c.rarity, c.artist && 'Illus. ' + c.artist].filter(Boolean).join(' · ');
+    $('#rMeta').textContent = [c.lang && c.lang !== 'en' && (LANG_NAMES[c.lang] || c.lang), c.setName, c.number && `#${c.number}${c.total ? '/' + c.total : ''}`, c.rarity, c.artist && 'Illus. ' + c.artist].filter(Boolean).join(' · ');
     if (c.image) $('#rImg').src = c.image;
 
     const v = opts.find(x => x.key === currentVariant) || opts[0];
@@ -824,7 +980,9 @@ if (typeof document !== 'undefined') {
     } else {
       $('#rValLabel').textContent = `No ${eu ? 'Cardmarket' : 'TCGplayer'} price listed for this card yet`;
       $('#rVal').textContent = '—';
-      $('#rRange').textContent = 'Use the links below to check recent sales.';
+      $('#rRange').textContent = (eu ? hasTcg(c) : hasCm(c))
+        ? `This card has ${eu ? 'TCGplayer (US)' : 'Cardmarket (Europe)'} prices. Switch the region at the top of the home screen to see them.`
+        : 'Use the links below to check recent sales.';
     }
 
     $('#rVariants').innerHTML = opts.length > 1 ? opts.map(x =>
@@ -850,7 +1008,8 @@ if (typeof document !== 'undefined') {
     $('#rTable').innerHTML = rows.join('') || '<tr><td class="muted">No prices listed for this card yet.</td><td></td></tr>';
     const upd = [!eu && c.tcg && c.tcg.updated && 'TCGplayer ' + String(c.tcg.updated).slice(0, 10).replace(/\//g, '-'),
       eu && c.cm && c.cm.updated && 'Cardmarket ' + String(c.cm.updated).slice(0, 10).replace(/\//g, '-')].filter(Boolean);
-    $('#rUpdated').textContent = upd.length ? 'Last updated: ' + upd.join(' · ') : '';
+    $('#rUpdated').textContent = (upd.length ? 'Last updated: ' + upd.join(' · ') : '') +
+      (c.graded ? `${upd.length ? ' · ' : ''}Graded ${c.graded}: the prices above are for ungraded cards, so check sold listings below.` : '');
     renderLinks(c);
   }
 
@@ -930,7 +1089,7 @@ if (typeof document !== 'undefined') {
   $('#saveCard').addEventListener('click', () => {
     if (!current || !$('#rSpin').hidden) return;
     const p = priceFor(current, currentVariant);
-    const same = col.find(x => x.refs && current.refs && x.refs[0] && current.refs[0] && x.refs[0].id === current.refs[0].id && (x.variant || null) === (p.variant || null));
+    const same = col.find(x => x.refs && current.refs && x.refs[0] && current.refs[0] && x.refs[0].id === current.refs[0].id && (x.refs[0].lang || 'en') === (current.refs[0].lang || 'en') && (x.variant || null) === (p.variant || null));
     if (same) {
       same.qty = Math.min(999, qtyOf(same) + rQty); same.cond = rCond; Object.assign(same, p, { checked: today() });
       saveCol(); renderCol();
@@ -952,7 +1111,7 @@ if (typeof document !== 'undefined') {
     b.disabled = true; let done = 0, failed = 0, noPrice = 0;
     for (const x of col) {
       $('#colMsg').textContent = `Updating ${++done} of ${col.length}…`;
-      for (const r of x.refs || []) { cache.delete(`${PTCG}/cards/${encodeURIComponent(r.id)}`); cache.delete(`${TCGDEX}/cards/${encodeURIComponent(r.id)}`); }
+      for (const r of x.refs || []) { cache.delete(`${PTCG}/cards/${encodeURIComponent(r.id)}`); cache.delete(`${tcgBase(r.lang)}/cards/${encodeURIComponent(r.id)}`); }
       try {
         const c = await refreshCard(x.refs || []);
         if (!c) failed++;
@@ -987,7 +1146,7 @@ if (typeof document !== 'undefined') {
       const ids = new Set(col.map(x => x.id));
       const add = arr.filter(x => x && x.name && (x.refs || x.cardId) && !ids.has(x.id)).map(x => ({
         id: String(x.id || Math.random()), name: String(x.name), set: String(x.set || ''), number: String(x.number || ''),
-        refs: (Array.isArray(x.refs) ? x.refs : [{ src: 'tcgdex', id: x.cardId }]).filter(r => r && (r.src === 'ptcg' || r.src === 'tcgdex') && r.id).map(r => ({ src: r.src, id: String(r.id) })),
+        refs: (Array.isArray(x.refs) ? x.refs : [{ src: 'tcgdex', id: x.cardId }]).filter(r => r && (r.src === 'ptcg' || r.src === 'tcgdex') && r.id).map(r => ({ src: r.src, id: String(r.id), ...(LANGS.includes(r.lang) ? { lang: r.lang } : {}) })),
         image: httpsOnly(x.image), thumb: httpsOnly(x.thumb),
         price: num(+x.price), currency: x.currency === 'EUR' ? 'EUR' : 'USD', variant: x.variant ? String(x.variant) : null,
         variantName: String(x.variantName || ''), checked: String(x.checked || ''),
@@ -1008,7 +1167,7 @@ if (typeof document !== 'undefined') {
       let ni = null;
       if (numRaw) ni = parseNumber(numRaw.includes('/') ? numRaw : numRaw + ' ') || parseNumber(numRaw + '/999') || { num: numRaw.toUpperCase().replace(/\s/g, ''), total: null };
       if (ni && ni.total === '999') ni.total = null;
-      const cards = await lookup(ni, [name]);
+      const cards = await lookup(ni, [name], $('#qLang').value || undefined);
       if (!cards.length) { msg.textContent = 'No cards found. Check the spelling, or leave the number empty.'; return; }
       if (cards.length === 1) { msg.textContent = ''; showResult(cards[0]); return; }
       msg.textContent = `${cards.length} matches — tap yours.${ni ? '' : ' Adding the number narrows it down.'}`;

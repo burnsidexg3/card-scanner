@@ -179,3 +179,34 @@ test('tallyVote counts repeats and forgets old reads', () => {
   assert.equal(A.tallyVote(votes, '5/102', 2500), 1);
   assert.equal(A.tallyVote(votes, '4/102', 9000), 1); // earlier reads expired
 });
+
+test('parseSlabLabel reads a PSA-style label', () => {
+  const i = A.parseSlabLabel('1999 POKEMON GAME\nBASE SET 1ST EDITION\n#4 CHARIZARD-HOLO\nGEM MT 10\nPSA 70123456');
+  assert.equal(i.slab, true);
+  assert.equal(i.grader, 'PSA');
+  assert.equal(i.grade, '10');
+  assert.equal(i.num, '4');
+  assert.deepEqual(i.words, ['Charizard']);
+});
+
+test('parseSlabLabel reads a label with number and set size, and ignores normal text', () => {
+  const i = A.parseSlabLabel('Pokemon TCG SVI EN\n199/165 Charizard ex\nCGC Gem Mint 10');
+  assert.equal(i.slab, true);
+  assert.equal(i.grader, 'CGC');
+  assert.equal(i.num, '199');
+  assert.equal(i.total, '165');
+  assert.equal(A.parseSlabLabel('BASIC Pikachu HP 60 Lightning').slab, false);
+});
+
+test('narrowBySetName uses the set named on the label', () => {
+  const cards = [{ setName: 'Base Set' }, { setName: 'Base Set 2' }, { setName: 'Jungle' }];
+  assert.deepEqual(A.narrowBySetName(cards, 'BASE SET 1ST EDITION').map(c => c.setName), ['Base Set']);
+  assert.equal(A.narrowBySetName(cards, 'UNRELATED TEXT').length, 3);
+});
+
+test('fromTcgdex records the language on non-English cards', () => {
+  const c = A.fromTcgdex({ id: 'SV2a-001', localId: '001', name: 'Test', set: { name: 'S', cardCount: { official: 165 } } }, 'ja');
+  assert.equal(c.lang, 'ja');
+  assert.deepEqual(c.refs, [{ src: 'tcgdex', id: 'SV2a-001', lang: 'ja' }]);
+  assert.deepEqual(A.fromTcgdex({ id: 'a-1', localId: '1', name: 'T' }).refs, [{ src: 'tcgdex', id: 'a-1' }]);
+});

@@ -45,6 +45,9 @@ Allow camera access the first time you scan.
 - Use good, even light. Tilt the card slightly if there's glare, or turn on the flashlight button (Android Chrome).
 - Fill the guide box with the card. The small number at the bottom (like `199/165`) has to be sharp.
 - Tap **Read now** if the live scan is slow to pick up a card. It tries every reading method on the current picture. Add `?debug` to the address to see what the camera is reading.
+- Dark, light and shiny cards: the camera tries several ways of reading the number, including looking for it anywhere in the box.
+- Graded slabs (PSA, BGS, CGC, SGC): fit the slab in the box. The camera reads the label for the grade, number and name, and the result notes that prices shown are for ungraded cards.
+- Other languages: if no English card matches, it searches Japanese, French, German, Spanish, Italian, Portuguese, Korean and Chinese cards. You can also pick a language when typing a card in.
 - If a card won't scan, for example a Japanese card, an energy card or a badly worn one, use **Or type it in** on the home screen.
 
 ## Change things
