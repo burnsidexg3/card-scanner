@@ -796,7 +796,7 @@ if (typeof document !== 'undefined') {
     if (!scanning) return;
     if (!cards.length) { setGuide('searching'); setSteps(0); camStatus('No match yet', `Read #${label} — keep the card steady in the box`); return; }
 
-    return present(cards, `#${label}`);
+    return present(cards, `#${label}`, force ? 'Matched' : 'Matched by number');
   }
 
   async function handleSlab({ slab, r }, force) {
@@ -819,17 +819,17 @@ if (typeof document !== 'undefined') {
     if (!scanning) return;
     if (!cards.length) { setGuide('searching'); camStatus('No match yet', `Read ${what} — try “Read now” or “Type it in”`); return; }
     const graded = [slab.grader, slab.grade].filter(Boolean).join(' ');
-    return present(cards.map(c => ({ ...c, graded })), what);
+    return present(cards.map(c => ({ ...c, graded })), what, 'Matched from the slab label');
   }
 
-  async function present(cards, what) {
+  async function present(cards, what, how = 'Matched by number') {
     scanning = false; clearTimeout(loopTimer);
     freezeFrame();
     setGuide('found'); $('#camType').hidden = true; $('#camShot').hidden = true;
     setSteps(3);
     if (cards.length === 1) {
       camStatus('Found: ' + cards[0].name, `${what} · ${cards[0].setName}`, false);
-      showFound(cards[0], force ? 'Matched' : 'Matched by number');
+      showFound(cards[0], how);
     } else {
       camStatus('Which one is yours?', `${cards.length} cards match ${what}`, false);
       renderPicker($('#camPicker'), cards, c => { closeCamera(); showResult(c); });
