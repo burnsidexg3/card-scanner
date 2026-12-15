@@ -111,8 +111,8 @@ svg{flex:none}
 .hc.tr{right:0;top:0;border-left:0;border-bottom:0;border-top-right-radius:14px}
 .hc.bl{left:0;bottom:0;border-right:0;border-top:0;border-bottom-left-radius:14px}
 .hc.br{right:0;bottom:0;border-left:0;border-top:0;border-bottom-right-radius:14px}
-.hline{position:absolute;left:8px;right:8px;top:86px;height:3px;border-radius:2px;background:#fff;box-shadow:0 0 14px 3px rgba(255,143,163,.9);animation:hsweep 2.2s ease-in-out infinite alternate}
-@keyframes hsweep{from{top:22px}to{top:114px}}
+.hline{position:absolute;left:8px;right:8px;top:22px;height:3px;will-change:transform;border-radius:2px;background:#fff;box-shadow:0 0 14px 3px rgba(255,143,163,.9);animation:hsweep 2.2s ease-in-out infinite alternate}
+@keyframes hsweep{from{transform:translateY(0)}to{transform:translateY(92px)}}
 .herobtns{position:relative;display:flex;gap:10px;margin-top:22px}
 .herobtn{flex:1 1 0;height:56px;border:0;border-radius:18px;background:#fff;color:#0A0A0B;display:flex;align-items:center;justify-content:center;gap:10px;font-weight:600;font-size:17px;box-shadow:0 10px 24px rgba(0,0,0,.25)}
 .herobtn svg{width:22px;height:22px;fill:none;stroke:var(--ruby-fill);stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}

@@ -1529,7 +1529,11 @@ if (typeof document !== 'undefined') {
   document.addEventListener('visibilitychange', () => {
     if (document.hidden && stream) { closeCamera(); show(lastTab); }
   });
-  window.addEventListener('load', () => setTimeout(() => { getWorker().catch(() => {}); tcgdexSets().catch(() => {}); }, 1500));
+  // Warm up the text reader when the phone is idle, well after the first screen has settled (it's heavy and can make the page stutter).
+  window.addEventListener('load', () => {
+    const warm = () => { getWorker().catch(() => {}); tcgdexSets().catch(() => {}); };
+    setTimeout(() => (window.requestIdleCallback ? window.requestIdleCallback(warm, { timeout: 8000 }) : warm()), 4000);
+  });
 
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost'))
     window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
