@@ -16,24 +16,18 @@ Scan a Pokémon card with your phone's camera and see its current market price.
 
 There's no server, no account and no API key. It's a plain static website.
 
-## Put it online for free
+## Put it online
 
-The camera only works on a secure (https) site. All three options below are free and give you one.
+The camera only works on a secure (https) site. The live site is https://cardside.app, hosted on Cloudflare Pages. It's a plain static site: no build step and no server.
 
-### Option A: Netlify Drop (easiest, needs a computer)
-1. Unzip `card-scanner.zip`.
-2. Go to https://app.netlify.com/drop.
-3. Drag the unzipped `card-scanner` folder onto the page.
-4. You'll get a link like `https://something-random.netlify.app`. Create a free account to keep it permanently, and rename it under *Site settings → Change site name*.
+### Cloudflare Pages (what cardside.app uses)
+1. In the Cloudflare dashboard, go to **Workers & Pages → Create → Pages → Connect to Git** and choose this repository.
+2. Leave the framework as **None**, the build command empty and the output directory as `/` (the repo root). Save and deploy. Every push to `main` redeploys.
+3. In the project, open **Custom domains → Set up a custom domain** and add `cardside.app` (and `www.cardside.app` if you want it). If the domain's DNS is on Cloudflare the records are added for you.
+4. `_headers` sets the security headers and makes the service worker re-check on every visit.
 
-### Option B: GitHub Pages (works from a phone)
-1. Create a free account at https://github.com and make a new **public** repository, for example `card-scanner`.
-2. Tap **Add file → Upload files** and upload every file from the unzipped folder: `index.html`, `app.js`, `style.css`, `manifest.webmanifest` and the three `.png` icons. On an iPhone, open the zip in the Files app to unzip it first.
-3. In the repo, go to **Settings → Pages**. Under *Branch* choose `main` and `/ (root)`, then save.
-4. After a minute or two, the site is live at `https://YOUR-USERNAME.github.io/card-scanner/`.
-
-### Option C: Cloudflare Pages
-Go to https://pages.cloudflare.com, then *Create a project → Direct upload*, and upload the folder.
+### Other free hosts
+Netlify (drag the folder onto https://app.netlify.com/drop), GitHub Pages (Settings → Pages → `main` and `/ (root)`) and any other static host work too.
 
 ## Install it on your phone
 - **iPhone (Safari):** open the link, tap Share, then **Add to Home Screen**.
