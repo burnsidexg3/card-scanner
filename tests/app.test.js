@@ -236,3 +236,13 @@ test('topCards ranks EU by the normal price, not a stamped promo version', () =>
   const z = { name: 'Zygarde', cm: { trend: 88 } };
   assert.deepEqual(A.topCards([g, z], 'eu', 2).map(x => x.card.name), ['Zygarde', 'Gengar']);
 });
+
+test('imageAlternates gives other hosts for the same art', () => {
+  assert.equal(A.preferredImage('https://images.pokemontcg.io/sv3pt5/6.png'), 'https://images.scrydex.com/pokemon/sv3pt5-6/small');
+  assert.equal(A.preferredImage('https://images.pokemontcg.io/sv3pt5/6_hires.png'), 'https://images.scrydex.com/pokemon/sv3pt5-6/large');
+  assert.deepEqual(A.imageAlternates('https://images.scrydex.com/pokemon/sv3pt5-6/small'), ['https://images.pokemontcg.io/sv3pt5/6.png']);
+  assert.deepEqual(A.imageAlternates('https://images.scrydex.com/pokemon/base1-4/large'), ['https://images.pokemontcg.io/base1/4_hires.png']);
+  assert.deepEqual(A.imageAlternates('https://assets.tcgdex.net/en/me/me03/001/low.webp'),
+    ['https://assets.tcgdex.net/en/me/me03/001/high.webp', 'https://assets.tcgdex.net/en/me/me03/001/low.png']);
+  assert.deepEqual(A.imageAlternates('https://example.com/x.png'), []);
+});

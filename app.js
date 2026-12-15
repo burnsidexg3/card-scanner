@@ -387,8 +387,27 @@ function topCards(cards, region, n = 10) {
     .sort((a, b) => b.top.price - a.top.price).slice(0, n);
 }
 
+// Card art comes from a few hosts and any of them can fail, so every image URL has alternates.
+//   pokemontcg.io  .../{set}/{num}.png | {num}_hires.png   <->   scrydex  .../pokemon/{set}-{num}/small | large
+//   TCGdex         .../low.webp -> .../high.webp -> .../low.png
+function imageAlternates(src) {
+  const u = String(src || ''), out = [];
+  let m = /^https:\/\/images\.pokemontcg\.io\/([^/]+)\/([^/]+?)(_hires)?\.png$/.exec(u);
+  if (m) out.push(`https://images.scrydex.com/pokemon/${m[1]}-${m[2]}/${m[3] ? 'large' : 'small'}`);
+  m = /^https:\/\/images\.scrydex\.com\/pokemon\/(.+)-([^/-]+)\/(small|large)$/.exec(u);
+  if (m) out.push(`https://images.pokemontcg.io/${m[1]}/${m[2]}${m[3] === 'large' ? '_hires' : ''}.png`);
+  m = /^(https:\/\/assets\.tcgdex\.net\/.+)\/(low|high)\.webp$/.exec(u);
+  if (m) out.push(`${m[1]}/${m[2] === 'low' ? 'high' : 'low'}.webp`, `${m[1]}/low.png`);
+  return out;
+}
+// Which URL to try first: Scrydex serves the same art about 3x smaller than pokemontcg.io's PNGs.
+function preferredImage(src) {
+  const m = /^https:\/\/images\.pokemontcg\.io\/([^/]+)\/([^/]+?)(_hires)?\.png$/.exec(String(src || ''));
+  return m ? `https://images.scrydex.com/pokemon/${m[1]}-${m[2]}/${m[3] ? 'large' : 'small'}` : src;
+}
+
 if (typeof module !== 'undefined') {
-  module.exports = { splitQuery,  topPrice, topCards, cleanDigits, parseNumber, numberVariants, bareNumber, nameWords, variantName, fromTcgdex, fromPtcg,
+  module.exports = { imageAlternates, preferredImage, splitQuery,  topPrice, topCards, cleanDigits, parseNumber, numberVariants, bareNumber, nameWords, variantName, fromTcgdex, fromPtcg,
     mergeCards, matchNumber, matchName, ptcgQuery, cardKey, regionFromLangs, cmList, condValue, unitValue, qtyOf, condOf, toCsv,
     parseSetCodes, narrowBySet, adaptiveBinarize, sharpness, tallyVote, parseSlabLabel, narrowBySetName };
 }
@@ -1197,7 +1216,18 @@ if (typeof document !== 'undefined') {
   const sumCur = cur => col.reduce((t, x) => t + (x.currency === cur ? (condValue(x) || 0) : 0), 0);
   const cardCount = () => col.reduce((t, x) => t + qtyOf(x), 0);
   const thumbOf = x => x.thumb || (x.image && !/\.(png|webp|jpg)$/.test(x.image) ? x.image + '/low.webp' : x.image) || '';
-  const img = (src, alt = '') => src ? `<img src="${esc(src)}" alt="${esc(alt)}" loading="lazy">` : '<span class="ph" aria-hidden="true"></span>';
+  const img = (src, alt = '', lazy = false) => src ? `<img src="${esc(preferredImage(src))}" data-orig="${esc(src)}" alt="${esc(alt)}" decoding="async"${lazy ? ' loading="lazy"' : ''}>` : '<span class="ph" aria-hidden="true"></span>';
+  // If a picture fails, try the same art from another host; if every try fails, show a blank card instead of a broken image.
+  document.addEventListener('error', e => {
+    const el = e.target;
+    if (!el || el.tagName !== 'IMG') return;
+    const tried = (el.dataset.tried || '').split('|').filter(Boolean);
+    tried.push(el.getAttribute('src'));
+    const next = [el.dataset.orig, ...imageAlternates(el.getAttribute('src')), ...imageAlternates(el.dataset.orig)].filter(u => u && !tried.includes(u))[0];
+    el.dataset.tried = tried.join('|');
+    if (next) { el.src = next; return; }
+    if (el.dataset.orig !== undefined) { const ph = document.createElement('span'); ph.className = 'ph'; ph.setAttribute('aria-hidden', 'true'); el.replaceWith(ph); }
+  }, true);
   let cFilter = 'all', cSort = 'value';
   const SORTS = { value: 'Value ↓', recent: 'Recent', name: 'A–Z' };
 

@@ -84,6 +84,14 @@ async function tcgdexCards(st) {
           if (A.topCards(alt, 'us', 1).length || A.topCards(alt, 'eu', 1).length) { cards = alt; console.log('  prices for', st.id, 'came from TCGdex'); }
         }
         const us = A.topCards(cards, 'us', KEEP), eu = A.topCards(cards, 'eu', KEEP);
+        for (const x of [...us, ...eu]) {
+          const c = x.card;
+          if (c.image || c.thumb) continue;
+          const num = String(c.number || '').replace(/^0+(?=\d)/, '');
+          if (!num) continue;
+          const url = `https://images.pokemontcg.io/${st.id}/${num}.png`;
+          try { const r = await fetch(url, { method: 'HEAD' }); if (r.ok) { c.thumb = url; c.image = `https://images.pokemontcg.io/${st.id}/${num}_hires.png`; } } catch (e) {}
+        }
         const keep = [], idx = new Map();
         const add = x => { if (!idx.has(x.card.refs[0].id)) { idx.set(x.card.refs[0].id, keep.length); keep.push(x.card); } return idx.get(x.card.refs[0].id); };
         const file = { id: st.id, name: st.name, updated: new Date().toISOString(), count: cards.length, us: us.map(add), eu: eu.map(add), cards: keep };
