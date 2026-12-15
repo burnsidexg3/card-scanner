@@ -1,6 +1,6 @@
 {
-  "name": "Card Scanner",
-  "short_name": "Card Scanner",
+  "name": "Cardside — Value Finding Card Scanner",
+  "short_name": "Cardside",
   "description": "Scan a Pokémon card and see its current market value.",
   "start_url": "./",
   "scope": "./",

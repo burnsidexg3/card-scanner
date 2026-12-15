@@ -1,5 +1,5 @@
 'use strict';
-/* Card Scanner — live camera + on-device text reading + free price data.
+/* Cardside (Value Finding Card Scanner) — live camera + on-device text reading + free price data.
    Price sources: pokemontcg.io and TCGdex (both free, no key). Everything runs in the browser. */
 
 const PTCG = 'https://api.pokemontcg.io/v2';

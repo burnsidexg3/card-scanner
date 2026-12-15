@@ -1,4 +1,6 @@
-# Card Scanner
+# Cardside
+
+**Value Finding Card Scanner**
 
 Scan a Pokémon card with your phone's camera and see its current market price.
 
