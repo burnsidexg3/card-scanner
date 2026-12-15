@@ -474,7 +474,7 @@ if (typeof document !== 'undefined') {
     });
   }
   function camMode(found) {
-    $('#camSheet').hidden = !!found; $('#guideHint').hidden = !!found; $('#foundSheet').hidden = !found;
+    $('#camSheet').hidden = !!found; $('#foundSheet').hidden = !found;
     $('#camTitle').textContent = found ? 'Card found' : 'Scan a card';
   }
   function camStatus(t, sub, spin = true) {

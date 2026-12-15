@@ -149,16 +149,13 @@ footer a{color:var(--muted)}
 .guide .br{right:-3px;bottom:-3px;border-left:0;border-top:0;border-bottom-right-radius:18px}
 .guide .sweep{position:absolute;left:8%;right:8%;height:3px;border-radius:2px;background:var(--ruby-bright);box-shadow:0 0 14px var(--ruby-bright);animation:sweep 1.8s ease-in-out infinite alternate;opacity:0}
 .guide.searching .sweep{opacity:1}
-.guide .numzone{position:absolute;left:0;right:0;bottom:-2px;height:15%;border:2px dashed rgba(232,33,63,.9);border-radius:0 0 16px 16px}
 .guide.reading .c{border-color:#fff}
 .guide .check{position:absolute;left:50%;top:50%;width:52px;height:52px;margin:-26px 0 0 -26px;border-radius:50%;background:var(--ok);display:none;place-items:center;box-shadow:0 6px 20px rgba(0,0,0,.4)}
 .guide .check svg{width:28px;height:28px;fill:none;stroke:#0d2a19;stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
 .guide.found{box-shadow:0 0 0 200vmax rgba(0,0,0,.7),0 0 0 4px var(--ok)}
 .guide.found .c{border-color:var(--ok)}
 .guide.found .check{display:grid}
-.guide.found .numzone{display:none}
 @keyframes sweep{from{top:4%}to{top:94%}}
-.guidehint{position:absolute;left:0;right:0;top:calc(42% + min(36vw, 26vh * 63 / 88) * 88 / 63 + 10px);margin:0;text-align:center;font-size:13px;font-weight:500;color:#ffd6dd;padding:0 16px}
 .camtop{position:absolute;top:calc(env(safe-area-inset-top) + 14px);left:16px;right:16px;display:flex;justify-content:space-between;align-items:center}
 .camtitle{font-family:'Space Grotesk',sans-serif;font-weight:700;font-size:17px}
 #torch:not([hidden]) + .roundspacer{display:none}
