@@ -425,6 +425,7 @@ if (typeof document !== 'undefined') {
     }
     window.scrollTo(0, 0);
     document.querySelectorAll('.tabview').forEach(v => { v.scrollTop = 0; });
+    $('#result').scrollTop = 0;
   }
   const shortDate = d => { const t = d ? new Date(String(d).slice(0, 10) + 'T12:00:00') : null; return t && !isNaN(t) ? t.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : ''; };
 
@@ -1563,7 +1564,7 @@ if (typeof document !== 'undefined') {
       probe.remove();
       const standalone = (window.navigator && window.navigator.standalone) || (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches);
       $('#dispInfo').textContent = `Display: window ${window.innerWidth}×${window.innerHeight}, screen ${screen.width}×${screen.height}` +
-        (vv ? `, visual ${Math.round(vv.width)}×${Math.round(vv.height)}` : '') + `, safe-area ${inset}, ${standalone ? 'Home Screen app' : 'in browser'}, build ${(document.documentElement.dataset.build || 'v21')}`;
+        (vv ? `, visual ${Math.round(vv.width)}×${Math.round(vv.height)}` : '') + `, safe-area ${inset}, ${standalone ? 'Home Screen app' : 'in browser'}, build ${(document.documentElement.dataset.build || 'v22')}`;
     } catch (e) {}
   }
   dispInfo(); window.addEventListener('resize', dispInfo);
