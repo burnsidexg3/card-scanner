@@ -664,14 +664,18 @@ if (typeof document !== 'undefined') {
     const v = $('#video');
     v.srcObject = stream;
     try { await v.play(); } catch (e) {}
+    v.classList.add('live');   // fade the picture in instead of cutting from black
     const track = stream.getVideoTracks()[0];
     try {
       const caps = track.getCapabilities ? track.getCapabilities() : {};
-      if (caps.focusMode && caps.focusMode.includes('continuous')) await track.applyConstraints({ advanced: [{ focusMode: 'continuous' }] });
+      // Changing camera settings makes some phones restart the picture (a visible flash), so only do it when the camera isn't already on continuous focus.
+      const cur = track.getSettings ? track.getSettings().focusMode : null;
+      if (caps.focusMode && caps.focusMode.includes('continuous') && cur !== 'continuous') await track.applyConstraints({ advanced: [{ focusMode: 'continuous' }] });
       $('#torch').hidden = !caps.torch;
     } catch (e) {}
 
     camStatus('Loading the text reader…', 'First time only, takes a few seconds');
+    await new Promise(r => setTimeout(r, 500));   // let the picture settle before the text reader starts working
     try { await getWorker(); } catch (e) { camStatus('Couldn’t load the text reader.', e.message || '', false); return; }
     if (!stream) return;
     tcgdexSets().catch(() => {});
@@ -684,7 +688,7 @@ if (typeof document !== 'undefined') {
     scanning = false; clearTimeout(loopTimer);
     if (stream) stream.getTracks().forEach(t => t.stop());
     stream = null; torchOn = false; $('#torch').classList.remove('on');
-    $('#video').srcObject = null;
+    $('#video').srcObject = null; $('#video').classList.remove('live');
   }
 
   async function loop() {
