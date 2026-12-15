@@ -29,7 +29,7 @@
 html,body{margin:0}
 /* Whatever shows below the fixed bar (a phone browser's own toolbar area, or the home-indicator strip) takes the bar's colour, so the bar always looks like it reaches the bottom edge. */
 html{background:var(--surface)}
-body{min-height:100vh;min-height:100dvh}
+html,body{overscroll-behavior:none}   /* no rubber-band bounce; the tabs scroll inside themselves */
 body{background:var(--bg);color:var(--ink);font:15px/1.4 Geist,Inter,system-ui,-apple-system,sans-serif;font-feature-settings:'tnum' 1;overflow-x:clip;-webkit-tap-highlight-color:transparent}
 h1,h2,h3{margin:0;font-weight:600;letter-spacing:-.02em;line-height:1.1}
 button,input,select{font:inherit;color:inherit}
@@ -305,7 +305,7 @@ svg{flex:none}
 .shutter:disabled{opacity:.4}
 
 /* ---------- result ---------- */
-#result{padding-bottom:calc(env(safe-area-inset-bottom) + 100px)}
+#result{background:var(--bg);min-height:100vh;min-height:100dvh;padding-bottom:calc(env(safe-area-inset-bottom) + 100px)}
 .rhero{position:relative;background:var(--hero);border-radius:0 0 32px 32px;box-shadow:inset 0 -1px 0 var(--line);padding:calc(env(safe-area-inset-top) + 16px) 16px 30px}
 .rtop{display:flex;justify-content:space-between;align-items:center}
 .cardimg{margin:18px auto 0;width:min(48vw,200px)}
