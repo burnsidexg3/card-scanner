@@ -89,8 +89,12 @@ async function tcgdexCards(st) {
           if (c.image || c.thumb) continue;
           const num = String(c.number || '').replace(/^0+(?=\d)/, '');
           if (!num) continue;
-          const url = `https://images.pokemontcg.io/${st.id}/${num}.png`;
-          try { const r = await fetch(url, { method: 'HEAD' }); if (r.ok) { c.thumb = url; c.image = `https://images.pokemontcg.io/${st.id}/${num}_hires.png`; } } catch (e) {}
+          // Scrydex (what pokemontcg.io's own API points to) first, then pokemontcg.io's image host.
+          const tries = [[`https://images.scrydex.com/pokemon/${st.id}-${num}/small`, `https://images.scrydex.com/pokemon/${st.id}-${num}/large`],
+                         [`https://images.pokemontcg.io/${st.id}/${num}.png`, `https://images.pokemontcg.io/${st.id}/${num}_hires.png`]];
+          for (const [thumb, image] of tries) {
+            try { const r = await fetch(thumb, { method: 'HEAD' }); if (r.ok) { c.thumb = thumb; c.image = image; break; } } catch (e) {}
+          }
         }
         const keep = [], idx = new Map();
         const add = x => { if (!idx.has(x.card.refs[0].id)) { idx.set(x.card.refs[0].id, keep.length); keep.push(x.card); } return idx.get(x.card.refs[0].id); };
