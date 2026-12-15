@@ -5,7 +5,10 @@ Scan a Pokémon card with your phone's camera and see its current market price.
 - Live camera with a card-shaped guide box. Scanning starts automatically once the card's number and name are readable.
 - Text is read on your phone with Tesseract.js, which is free and keeps your photos private.
 - Prices come from two free sources, pokemontcg.io and TCGdex, which cover TCGplayer (USD) and Cardmarket (EUR). If one source is down or has no price for a card, the other fills in. The app also links to TCGplayer, eBay sold listings, PriceCharting and Cardmarket so you can check recent sales.
-- Your collection is saved in your phone's browser. Use **Copy backup** now and then to keep a copy.
+- Prices are shown for your region only. It's picked from your browser language (Europe: Cardmarket in EUR; everywhere else: TCGplayer in USD), and you can switch it at the top of the home screen.
+- Cards with several printings (for example Base Set Unlimited and Shadowless) show each printing's own price.
+- Your collection is saved in your phone's browser. Set each card's condition and quantity (value is an estimate: Near Mint price × a condition factor × quantity), download it as a **CSV** for a spreadsheet, and use **Copy backup** now and then to keep a copy.
+- After the first visit the app opens offline (prices still need a connection).
 - You can add it to your home screen, and it opens like an app.
 
 There's no server, no account and no API key. It's a plain static website.
@@ -50,3 +53,11 @@ Allow camera access the first time you scan.
 - pokemontcg.io allows about 1,000 lookups a day per network without a key, which is plenty for personal use.
 - Japanese and other non-English cards aren't scanned yet.
 - Prices are estimates. Check recent sales before buying or selling.
+
+## Tests
+
+The text-parsing, price-merging and collection helpers have unit tests. With Node 18 or newer installed:
+
+```
+node --test tests/app.test.js
+```

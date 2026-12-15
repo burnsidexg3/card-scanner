@@ -67,7 +67,7 @@ function variantName(k) {
   return VARIANT_NAMES[k] || String(k).replace(/[-_]/g, ' ').replace(/([a-z])([A-Z])/g, '$1 $2').replace(/^./, c => c.toUpperCase());
 }
 const VARIANT_ORDER = ['holofoil', 'holo', '1stEditionHolofoil', '1st-edition-holofoil', 'unlimitedHolofoil', 'normal', '1stEditionNormal', 'reverseHolofoil', 'reverse-holofoil', 'reverse'];
-const vRank = k => { const i = VARIANT_ORDER.indexOf(k); return i < 0 ? 50 : i; };
+const vRank = k => { const i = VARIANT_ORDER.indexOf(String(k).split(':')[0]); return i < 0 ? 50 : i; };
 function num(n) { return typeof n === 'number' && isFinite(n) && n > 0 ? n : null; }
 const httpsOnly = u => (typeof u === 'string' && /^https:\/\//.test(u)) ? u : '';
 
@@ -80,31 +80,73 @@ function cleanVariants(list) {
 }
 
 // One card shape for both sources.
+const titleCase = x => String(x || '').replace(/[-_]/g, ' ').replace(/\b\w/g, ch => ch.toUpperCase());
+const cmFields = cm => ({
+  updated: cm.updated || '', url: '', trend: num(cm.trend), avg: num(cm.avg), avg7: num(cm.avg7), avg30: num(cm.avg30),
+  low: num(cm.low), trendHolo: num(cm['trend-holo']), avg30Holo: num(cm['avg30-holo'])
+});
+
+// TCGdex keeps prices per printing in variants_detailed[].pricing (older responses had one top-level `pricing`).
+// Printings that share a TCGplayer/Cardmarket product collapse into one; different products (for example
+// Unlimited vs Shadowless) stay separate so the right edition's price is shown.
+function printingLabel(e, allStamped) {
+  const parts = [e.subtype, e.size && e.size !== 'standard' ? e.size : '', allStamped ? (e.stamps || []).join(' ') : ''].filter(Boolean);
+  return titleCase(parts.join(' ')) || titleCase(e.type) || 'Other';
+}
 function fromTcgdex(c) {
   if (!c) return null;
-  // TCGdex now puts prices in variants_detailed[].pricing; merge them (old top-level pricing still works).
-  const pr = { tcgplayer: c.pricing && c.pricing.tcgplayer ? { ...c.pricing.tcgplayer } : null, cardmarket: c.pricing && c.pricing.cardmarket ? { ...c.pricing.cardmarket } : null };
-  for (const d of Array.isArray(c.variants_detailed) ? c.variants_detailed : []) {
-    const p = d && d.pricing; if (!p) continue;
-    if (p.tcgplayer) { pr.tcgplayer = pr.tcgplayer || {}; for (const [k, v] of Object.entries(p.tcgplayer)) if (pr.tcgplayer[k] == null) pr.tcgplayer[k] = v; }
-    if (p.cardmarket && !pr.cardmarket) pr.cardmarket = { ...p.cardmarket };
+  const entries = [];
+  for (const d of Array.isArray(c.variants_detailed) ? c.variants_detailed : [])
+    if (d && d.pricing) entries.push({ subtype: d.subtype || '', size: d.size || '', type: d.type || '', stamps: Array.isArray(d.stamp) ? d.stamp : [], pricing: d.pricing });
+  if (c.pricing) entries.push({ subtype: '', stamps: [], pricing: c.pricing }); // card-level prices: used when no printing has any
+
+  // A product is "stamped" only if every printing sharing it carries a stamp (so shared 1st Edition/unstamped products stay plain).
+  const stampedT = new Map(), stampedC = new Map();
+  const mark = (m, pid, e) => m.set(pid, (m.has(pid) ? m.get(pid) : true) && e.stamps.length > 0);
+
+  const tRows = [], seenT = new Set();
+  let tUpdated = '';
+  for (const e of entries) {
+    const tp = e.pricing.tcgplayer; if (!tp) continue;
+    tUpdated = tUpdated || tp.updated || '';
+    for (const [k, v] of Object.entries(tp)) {
+      if (!v || typeof v !== 'object') continue;
+      const pid = v.productId == null ? '' : String(v.productId);
+      mark(stampedT, pid, e);
+      if (seenT.has(k + '|' + pid)) continue;
+      seenT.add(k + '|' + pid);
+      tRows.push({ k, pid, e, v });
+    }
   }
-  const tp = pr.tcgplayer, cm = pr.cardmarket;
+  const multiT = new Set(tRows.map(r => r.pid)).size > 1;
+
+  const cRows = [], seenC = new Set();
+  for (const e of entries) {
+    const cm = e.pricing.cardmarket; if (!cm) continue;
+    const pid = cm.idProduct == null ? '' : String(cm.idProduct);
+    mark(stampedC, pid, e);
+    if (seenC.has(pid)) continue;
+    seenC.add(pid);
+    cRows.push({ pid, e, cm });
+  }
+  const multiC = cRows.length > 1;
+  const cmv = cRows.map(r => ({ key: multiC ? 'cm:' + r.pid : 'cm', name: multiC ? printingLabel(r.e, stampedC.get(r.pid)) : '', ...cmFields(r.cm) }));
+
   const cc = (c.set && c.set.cardCount) || {};
   return {
     name: c.name || '', number: c.localId || '', total: cc.official || cc.total || '',
     setName: (c.set && c.set.name) || '', rarity: c.rarity || '', artist: c.illustrator || '',
     image: c.image ? c.image + '/high.webp' : '', thumb: c.image ? c.image + '/low.webp' : '',
     refs: [{ src: 'tcgdex', id: c.id }],
-    tcg: tp ? {
-      updated: tp.updated || '', url: '',
-      variants: cleanVariants(Object.entries(tp).filter(([, v]) => v && typeof v === 'object')
-        .map(([k, v]) => ({ key: k, name: variantName(k), market: v.marketPrice, low: v.lowPrice, mid: v.midPrice, high: v.highPrice })))
+    tcg: tRows.length ? {
+      updated: tUpdated, url: '',
+      variants: cleanVariants(tRows.map(r => ({
+        key: multiT ? `${r.k}:${r.pid}` : r.k,
+        name: variantName(r.k) + (multiT ? ' · ' + printingLabel(r.e, stampedT.get(r.pid)) : ''),
+        market: r.v.marketPrice, low: r.v.lowPrice, mid: r.v.midPrice, high: r.v.highPrice
+      })))
     } : null,
-    cm: cm ? {
-      updated: cm.updated || '', url: '', trend: num(cm.trend), avg: num(cm.avg), avg7: num(cm.avg7), avg30: num(cm.avg30),
-      low: num(cm.low), trendHolo: num(cm['trend-holo']), avg30Holo: num(cm['avg30-holo'])
-    } : null
+    cm: cmv[0] || null, cmv
   };
 }
 function fromPtcg(c) {
@@ -112,7 +154,7 @@ function fromPtcg(c) {
   const tp = c.tcgplayer, cm = c.cardmarket, p = (cm && cm.prices) || {};
   return {
     name: c.name || '', number: c.number || '', total: (c.set && (c.set.printedTotal || c.set.total)) || '',
-    setName: (c.set && c.set.name) || '', rarity: c.rarity || '', artist: c.artist || '',
+    setName: (c.set && c.set.name) || '', rarity: c.rarity || '', artist: c.artist || '', setCode: (c.set && c.set.ptcgoCode) || '',
     image: httpsOnly(c.images && (c.images.large || c.images.small)), thumb: httpsOnly(c.images && (c.images.small || c.images.large)),
     refs: [{ src: 'ptcg', id: c.id }],
     tcg: tp && tp.prices ? {
@@ -130,18 +172,58 @@ function fromPtcg(c) {
 const cardKey = c => `${String(c.name).toLowerCase().replace(/[^a-z0-9]/g, '')}|${bareNumber(c.number)}|${totalDigits(c.total)}`;
 const hasTcg = c => !!(c && c.tcg && c.tcg.variants.length);
 const hasCm = c => !!(c && c.cm && (c.cm.trend || c.cm.avg));
+// Cardmarket prices, one per printing when TCGdex lists several.
+const cmList = c => c && c.cmv && c.cmv.length ? c.cmv : (c && c.cm ? [{ key: 'cm', name: '', ...c.cm }] : []);
 
 // Only show prices for the user's own region: Europe -> Cardmarket (EUR), everywhere else -> TCGplayer (USD).
 const EU_REGIONS = new Set(('AT BE BG HR CY CZ DK EE FI FR DE GR HU IE IT LV LT LU MT NL PL PT RO SK SI ES SE GB UK CH NO IS LI').split(' '));
-function userRegion() {
-  try {
-    const langs = (typeof navigator !== 'undefined' && (navigator.languages || [navigator.language])) || [];
-    for (const l of langs) { const m = /[-_]([A-Za-z]{2})/.exec(l || ''); if (m) return EU_REGIONS.has(m[1].toUpperCase()) ? 'eu' : 'us'; }
-  } catch (e) { /* default below */ }
+function regionFromLangs(langs) {
+  for (const l of langs || []) { const m = /[-_]([A-Za-z]{2})(?![A-Za-z])/.exec(l || ''); if (m) return EU_REGIONS.has(m[1].toUpperCase()) ? 'eu' : 'us'; }
   return 'us';
 }
-const REGION = userRegion();
+function userRegion() {
+  try { return regionFromLangs(typeof navigator !== 'undefined' ? (navigator.languages && navigator.languages.length ? navigator.languages : [navigator.language]) : []); }
+  catch (e) { return 'us'; }
+}
+let REGION = userRegion();
 
+// Condition multipliers on the Near Mint price (rough estimates) and collection helpers.
+const COND = { NM: 1, LP: 0.85, MP: 0.65, HP: 0.45, DMG: 0.25 };
+const COND_NAMES = { NM: 'Near Mint', LP: 'Lightly Played', MP: 'Moderately Played', HP: 'Heavily Played', DMG: 'Damaged' };
+const qtyOf = x => { const q = Math.floor(+(x && x.qty)); return q >= 1 && q <= 999 ? q : 1; };
+const condOf = x => (x && COND[x.cond] != null ? x.cond : 'NM');
+const unitValue = x => num(x && x.price) ? x.price * COND[condOf(x)] : null;
+const condValue = x => unitValue(x) == null ? null : unitValue(x) * qtyOf(x);
+
+function csvCell(v) {
+  let t = v == null ? '' : String(v);
+  if (/^[=+\-@\t\r]/.test(t)) t = "'" + t; // stop spreadsheets running names as formulas
+  return /[",\n\r]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t;
+}
+function toCsv(items) {
+  const head = ['Name', 'Set', 'Number', 'Printing', 'Condition', 'Quantity', 'Near Mint price', 'Currency', 'Value (condition x quantity)', 'Last updated'];
+  const rows = items.map(x => {
+    const v = condValue(x);
+    return [x.name, x.set, x.number, x.variantName, condOf(x), qtyOf(x), num(x.price) != null ? x.price.toFixed(2) : '', x.currency || '',
+      v != null ? v.toFixed(2) : '', x.checked];
+  });
+  return [head, ...rows].map(r => r.map(csvCell).join(',')).join('\r\n');
+}
+
+// Small set codes printed next to the number (for example "SVI", "PAL") help pick the right set.
+const NOT_SET = new Set('ENG FRA GER DEU ITA SPA POR JPN JAP HOL REV RARE HOLO TCG'.split(' '));
+function parseSetCodes(text) {
+  const out = new Set();
+  for (const m of String(text || '').toUpperCase().matchAll(/(?:^|[^A-Z0-9])([A-Z]{3,4})(?![A-Z0-9])/g)) if (!NOT_SET.has(m[1])) out.add(m[1]);
+  return [...out];
+}
+function narrowBySet(cards, codes) {
+  if (!codes || !codes.length || cards.length < 2) return cards;
+  const hit = cards.filter(c => c.setCode && codes.includes(String(c.setCode).toUpperCase()));
+  return hit.length ? hit : cards;
+}
+
+const cmCount = c => (c.cmv && c.cmv.length) || (c.cm ? 1 : 0);
 // Combine cards from both sources; the same printing keeps whichever source has prices.
 function mergeCards(list) {
   const out = new Map();
@@ -151,10 +233,14 @@ function mergeCards(list) {
     a.refs.push(...c.refs);
     if (!hasTcg(a) && hasTcg(c)) a.tcg = c.tcg;
     else if (a.tcg && c.tcg && !a.tcg.url && c.tcg.url) a.tcg = { ...a.tcg, url: c.tcg.url };
-    if (!hasCm(a) && hasCm(c)) a.cm = c.cm;
+    // Prefer the source that lists more Cardmarket printings (TCGdex), but keep a link if the other source had one.
+    if (hasCm(c) && (!hasCm(a) || cmCount(c) > cmCount(a))) {
+      const url = (hasCm(a) && a.cm.url) || c.cm.url || '';
+      a.cm = { ...c.cm, url }; a.cmv = (c.cmv || []).map(x => ({ ...x, url: x.url || url }));
+    }
     else if (a.cm && c.cm && !a.cm.url && c.cm.url) a.cm = { ...a.cm, url: c.cm.url };
     if (!a.image && c.image) { a.image = c.image; a.thumb = c.thumb; }
-    for (const f of ['setName', 'rarity', 'artist']) if (!a[f] && c[f]) a[f] = c[f];
+    for (const f of ['setName', 'rarity', 'artist', 'setCode']) if (!a[f] && c[f]) a[f] = c[f];
   }
   return [...out.values()];
 }
@@ -189,7 +275,8 @@ function ptcgQuery(ni, words) {
 
 if (typeof module !== 'undefined') {
   module.exports = { cleanDigits, parseNumber, numberVariants, bareNumber, nameWords, variantName, fromTcgdex, fromPtcg,
-    mergeCards, matchNumber, matchName, ptcgQuery, cardKey };
+    mergeCards, matchNumber, matchName, ptcgQuery, cardKey, regionFromLangs, cmList, condValue, unitValue, qtyOf, condOf, toCsv,
+    parseSetCodes, narrowBySet };
 }
 
 /* ================= App ================= */
@@ -253,15 +340,23 @@ if (typeof document !== 'undefined') {
   async function tcgdexSearch(ni, words) {
     let brief = [];
     if (ni) {
-      const lists = await Promise.all(numberVariants(ni.num).map(v =>
-        getJSON(`${TCGDEX}/cards?localId=${encodeURIComponent('eq:' + v)}`).catch(() => [])));
-      brief = lists.flat().filter(Boolean);
-      const T = totalDigits(ni.total);
-      if (T && !/^[A-Z]/i.test(String(ni.total))) {
-        const sets = await tcgdexSets().catch(() => null);
+      // TCGdex's `localId=eq:N` search now returns nothing, so look cards up by id (set id + number) when the set size is known,
+      // and otherwise search by name + number and keep exact number matches.
+      const T = totalDigits(ni.total), numeric = T && !/^[A-Z]/i.test(String(ni.total)), bare = bareNumber(ni.num);
+      const sets = numeric ? await tcgdexSets().catch(() => null) : null;
+      if (sets) {
+        const sids = [...sets].filter(([, st]) => String(st.official) === T || String(st.total) === T).map(([id]) => id);
+        const got = await Promise.all(sids.flatMap(sid => numberVariants(ni.num).map(v =>
+          getJSON(`${TCGDEX}/cards/${encodeURIComponent(sid + '-' + v)}`).catch(() => null))));
+        brief = got.filter(Boolean).map(c => ({ id: c.id, localId: c.localId, name: c.name }));
+      }
+      if (!brief.length && words && words.length) {
+        const lists = await Promise.all(words.map(w =>
+          getJSON(`${TCGDEX}/cards?name=${encodeURIComponent(w)}&localId=${encodeURIComponent(bare)}`).catch(() => [])));
+        brief = lists.flat().filter(b => b && bareNumber(b.localId) === bare);
         if (sets) brief = brief.filter(b => {
-          const sid = b.id.slice(0, b.id.length - String(b.localId).length - 1), s = sets.get(sid);
-          return s && (String(s.official) === T || String(s.total) === T);
+          const sid = b.id.slice(0, b.id.length - String(b.localId).length - 1), st = sets.get(sid);
+          return st && (String(st.official) === T || String(st.total) === T);
         });
       }
       if (words && words.length) {
@@ -294,11 +389,16 @@ if (typeof document !== 'undefined') {
     return cards;
   }
 
-  // Refresh one saved/picked card from whichever sources it came from.
-  async function refreshCard(refs) {
-    const got = await Promise.all(refs.map(r => r.src === 'ptcg'
-      ? getJSON(`${PTCG}/cards/${encodeURIComponent(r.id)}`, 15000).then(x => fromPtcg(x && x.data)).catch(() => null)
-      : getJSON(`${TCGDEX}/cards/${encodeURIComponent(r.id)}`).then(fromTcgdex).catch(() => null)));
+  // Refresh one saved/picked card from whichever sources it came from. `onUpdate` fires as soon as each source answers,
+  // so one slow source (pokemontcg.io is often slow) doesn't hold up the prices from the other.
+  async function refreshCard(refs, onUpdate) {
+    const got = [];
+    await Promise.all(refs.map(async r => {
+      const c = await (r.src === 'ptcg'
+        ? getJSON(`${PTCG}/cards/${encodeURIComponent(r.id)}`, 8000).then(x => fromPtcg(x && x.data))
+        : getJSON(`${TCGDEX}/cards/${encodeURIComponent(r.id)}`, 8000).then(fromTcgdex)).catch(() => null);
+      if (c) { got.push(c); if (onUpdate) onUpdate(mergeCards(got)[0]); }
+    }));
     return mergeCards(got)[0] || null;
   }
 
@@ -426,6 +526,7 @@ if (typeof document !== 'undefined') {
     const strip = grab(r, side ? 0.0 : 0.45, 0.855, 0.55, 0.14, 1600);
     const text = await ocr(strip, '11', '0123456789/ABCDEFGHIJKLMNOPQRSTUVWXYZ');
     const ni = parseNumber(text);
+    if (ni) ni.setCodes = parseSetCodes(text);
     return ni ? { ni, r } : null;
   }
 
@@ -448,7 +549,7 @@ if (typeof document !== 'undefined') {
     let cards, words = [];
     try {
       if (!ni.total) { words = await readName(r); if (!words.length) { camStatus('Reading the card…', `#${label} — reading the name`); tried.delete(label); return; } }
-      cards = await lookup(ni, words);
+      cards = narrowBySet(await lookup(ni, words), ni.setCodes);
       if (cards.length > 1 && !words.length) { words = await readName(r); cards = matchName(cards, words); }
     } catch (e) {
       camStatus('Can’t reach the price services', 'Check your internet connection', false);
@@ -495,27 +596,43 @@ if (typeof document !== 'undefined') {
     if (on) { $('#rVal').textContent = ''; $('#rValLabel').textContent = msg || 'Checking prices…'; $('#rRange').textContent = ''; }
   }
 
+  let showTok = 0;
+  const hasRegionPrice = c => REGION === 'eu' ? cmList(c).some(x => x.trend || x.avg) : hasTcg(c);
+
   async function showResult(card, preferVariant) {
     show('result');
+    const tok = ++showTok;
     current = card; currentVariant = preferVariant || null;
     $('#saveMsg').textContent = ''; $('#rTable').innerHTML = ''; $('#rVariants').innerHTML = ''; $('#rLinks').innerHTML = ''; $('#rUpdated').textContent = '';
     $('#rName').textContent = card.name || ''; $('#rMeta').textContent = card.setName || '';
     $('#rImg').src = card.image || card.thumb || ''; $('#rImg').alt = card.name || '';
     resultLoading(true);
-    // Always fetch fresh details (search results can be partial) from every source we know.
+    const base = card.partial ? null : card;
+    // Show prices as soon as any source has them for this region, then keep merging in the rest.
+    const early = m => {
+      if (tok !== showTok || !m) return;
+      const merged = base ? mergeCards([m, base])[0] : m;
+      if (!hasRegionPrice(merged)) return;
+      current = merged; resultLoading(false);
+      if (!currentVariant) currentVariant = defaultVariant(current);
+      renderResult();
+    };
     try {
-      let full = card.partial ? null : card;
-      const fresh = await refreshCard(card.refs);
+      let full = base;
+      const fresh = await refreshCard(card.refs, early);
+      if (tok !== showTok) return;
       if (fresh) full = mergeCards([fresh, ...(full ? [full] : [])])[0];
       // If neither source had prices for this printing, try the other source by number.
       if (full && !hasTcg(full) && !hasCm(full) && full.number) {
         const more = await lookup({ num: full.number, total: full.total ? String(full.total) : null }, [full.name.split(' ')[0]]).catch(() => []);
+        if (tok !== showTok) return;
         const same = more.filter(m => cardKey(m) === cardKey(full));
         if (same.length) full = mergeCards([full, ...same])[0];
       }
       if (!full) throw new Error('not found');
       current = full;
     } catch (e) {
+      if (tok !== showTok) return;
       resultLoading(false);
       $('#rValLabel').textContent = 'Couldn’t load prices';
       $('#rVal').textContent = '—';
@@ -524,8 +641,13 @@ if (typeof document !== 'undefined') {
       return;
     }
     resultLoading(false);
-    if (!currentVariant && hasTcg(current)) currentVariant = current.tcg.variants[0].key;
+    if (!currentVariant) currentVariant = defaultVariant(current);
     renderResult();
+  }
+
+  function defaultVariant(c) {
+    const first = REGION === 'eu' ? cmList(c)[0] : (hasTcg(c) ? c.tcg.variants[0] : null);
+    return first ? first.key : null;
   }
 
   function renderLinks(c) {
@@ -541,28 +663,31 @@ if (typeof document !== 'undefined') {
   }
 
   function renderResult() {
-    const c = current, vars = REGION === 'us' && hasTcg(c) ? c.tcg.variants : [], cm = REGION === 'eu' ? c.cm : null;
+    const c = current, eu = REGION === 'eu';
+    const vars = !eu && hasTcg(c) ? c.tcg.variants : [];
+    const cms = eu ? cmList(c).filter(x => x.trend || x.avg) : [];
+    const opts = eu ? cms : vars; // printings the user can switch between
     $('#rName').textContent = c.name;
     $('#rMeta').textContent = [c.setName, c.number && `#${c.number}${c.total ? '/' + c.total : ''}`, c.rarity, c.artist && 'Illus. ' + c.artist].filter(Boolean).join(' · ');
     if (c.image) $('#rImg').src = c.image;
 
-    const v = vars.find(x => x.key === currentVariant) || vars[0];
-    if (v) {
+    const v = opts.find(x => x.key === currentVariant) || opts[0];
+    if (v && !eu) {
       $('#rValLabel').textContent = `TCGplayer ${v.market ? 'market price' : 'listing price'} · ${v.name}`;
       $('#rVal').textContent = money(v.best);
       $('#rRange').textContent = v.low && v.high ? `Listings from ${money(v.low)} to ${money(v.high)}` : '';
-    } else if (cm && hasCm(c)) {
-      $('#rValLabel').textContent = 'Cardmarket price trend (Europe)';
-      $('#rVal').textContent = money(cm.trend || cm.avg, 'EUR');
-      $('#rRange').textContent = '';
+    } else if (v) {
+      $('#rValLabel').textContent = 'Cardmarket price trend (Europe)' + (v.name ? ' · ' + v.name : '');
+      $('#rVal').textContent = money(v.trend || v.avg, 'EUR');
+      $('#rRange').textContent = v.low ? `Lowest listing ${money(v.low, 'EUR')}` : '';
     } else {
-      $('#rValLabel').textContent = `No ${REGION === 'eu' ? 'Cardmarket' : 'TCGplayer'} price listed for this card yet`;
+      $('#rValLabel').textContent = `No ${eu ? 'Cardmarket' : 'TCGplayer'} price listed for this card yet`;
       $('#rVal').textContent = '—';
       $('#rRange').textContent = 'Use the links below to check recent sales.';
     }
 
-    $('#rVariants').innerHTML = vars.length > 1 ? vars.map(x =>
-      `<button type="button" data-k="${esc(x.key)}" aria-pressed="${x.key === (v && v.key)}">${esc(x.name)}</button>`).join('') : '';
+    $('#rVariants').innerHTML = opts.length > 1 ? opts.map(x =>
+      `<button type="button" data-k="${esc(x.key)}" aria-pressed="${x.key === (v && v.key)}">${esc(x.name || 'Standard')}</button>`).join('') : '';
 
     const rows = [];
     for (const x of vars) {
@@ -570,18 +695,18 @@ if (typeof document !== 'undefined') {
       for (const [f, label] of [['market', 'Market price (recent sales)'], ['low', 'Lowest listing'], ['mid', 'Mid listing'], ['high', 'Highest listing']])
         if (x[f] != null) rows.push(`<tr><td>${label}</td><td>${esc(money(x[f]))}</td></tr>`);
     }
-    if (cm) {
+    for (const cm of cms) {
       const holo = cm.holoIsReverse ? 'Reverse holo' : 'Holo';
       const cmRows = [['trend', 'Price trend'], ['avg', 'Average sale'], ['avg7', '7-day average'], ['avg30', '30-day average'], ['low', 'Lowest listing'],
         ['trendHolo', holo + ' price trend'], ['avg30Holo', holo + ' 30-day average']].filter(([f]) => cm[f] != null);
       if (cmRows.length) {
-        rows.push('<tr><th colspan="2">Cardmarket · Europe (EUR)</th></tr>');
+        rows.push(`<tr><th colspan="2">Cardmarket · Europe (EUR)${cm.name ? ' · ' + esc(cm.name) : ''}</th></tr>`);
         for (const [f, label] of cmRows) rows.push(`<tr><td>${label}</td><td>${esc(money(cm[f], 'EUR'))}</td></tr>`);
       }
     }
     $('#rTable').innerHTML = rows.join('') || '<tr><td class="muted">No prices listed for this card yet.</td><td></td></tr>';
-    const upd = [REGION === 'us' && c.tcg && c.tcg.updated && 'TCGplayer ' + String(c.tcg.updated).slice(0, 10).replace(/\//g, '-'),
-      REGION === 'eu' && c.cm && c.cm.updated && 'Cardmarket ' + String(c.cm.updated).slice(0, 10).replace(/\//g, '-')].filter(Boolean);
+    const upd = [!eu && c.tcg && c.tcg.updated && 'TCGplayer ' + String(c.tcg.updated).slice(0, 10).replace(/\//g, '-'),
+      eu && c.cm && c.cm.updated && 'Cardmarket ' + String(c.cm.updated).slice(0, 10).replace(/\//g, '-')].filter(Boolean);
     $('#rUpdated').textContent = upd.length ? 'Last updated: ' + upd.join(' · ') : '';
     renderLinks(c);
   }
@@ -600,24 +725,36 @@ if (typeof document !== 'undefined') {
   const saveCol = () => { try { localStorage.setItem(KEY, JSON.stringify(col)); } catch (e) { toast('Couldn’t save — storage is full or blocked.'); } };
 
   function priceFor(card, variantKey) {
-    const vars = REGION === 'us' && hasTcg(card) ? card.tcg.variants : [];
+    if (REGION === 'eu') {
+      const list = cmList(card).filter(x => x.trend || x.avg);
+      const v = list.find(x => x.key === variantKey) || list[0];
+      if (v) return { price: v.trend || v.avg, currency: 'EUR', variant: v.key, variantName: v.name };
+      return { price: null, currency: 'EUR', variant: null, variantName: '' };
+    }
+    const vars = hasTcg(card) ? card.tcg.variants : [];
     const v = vars.find(x => x.key === variantKey) || vars[0];
     if (v) return { price: v.best, currency: 'USD', variant: v.key, variantName: v.name };
-    if (REGION === 'eu' && hasCm(card)) return { price: card.cm.trend || card.cm.avg, currency: 'EUR', variant: null, variantName: '' };
     return { price: null, currency: 'USD', variant: null, variantName: '' };
   }
 
   function renderCol() {
-    const usd = col.reduce((s, x) => s + (x.currency === 'USD' && num(x.price) ? x.price : 0), 0);
-    const eur = col.reduce((s, x) => s + (x.currency === 'EUR' && num(x.price) ? x.price : 0), 0);
-    $('#cTotal').textContent = usd ? money(usd) : '$0.00';
-    $('#cCount').textContent = col.length + (col.length === 1 ? ' card' : ' cards') + (eur ? ` · plus ${money(eur, 'EUR')}` : '');
+    const sum = cur => col.reduce((t, x) => t + (x.currency === cur ? (condValue(x) || 0) : 0), 0);
+    const usd = sum('USD'), eur = sum('EUR'), n = col.reduce((t, x) => t + qtyOf(x), 0);
+    $('#cTotal').textContent = usd || !eur ? money(usd || 0) : money(eur, 'EUR');
+    $('#cCount').textContent = n + (n === 1 ? ' card' : ' cards') + (usd && eur ? ` · plus ${money(eur, 'EUR')}` : '');
     $('#cEmpty').hidden = col.length > 0;
-    $('#items').innerHTML = col.map((x, i) => `<li>
+    $('#items').innerHTML = col.map((x, i) => {
+      const q = qtyOf(x), unit = unitValue(x), total = condValue(x);
+      return `<li>
       <img src="${esc(x.thumb || (x.image && !/\.(png|webp|jpg)$/.test(x.image) ? x.image + '/low.webp' : x.image) || '')}" alt="">
-      <span class="n" data-open="${i}">${esc(x.name)}</span><span class="v">${esc(money(x.price, x.currency))}</span>
-      <span class="m">${esc([x.set, x.number && '#' + x.number, x.variantName, x.checked && 'updated ' + x.checked].filter(Boolean).join(' · '))}</span>
-      <button class="rm" data-rm="${i}" aria-label="Remove ${esc(x.name)}">Remove</button></li>`).join('');
+      <span class="n" data-open="${i}">${esc(x.name)}</span><span class="v">${esc(money(total, x.currency))}</span>
+      <span class="m">${esc([x.set, x.number && '#' + x.number, x.variantName, q > 1 && unit != null && money(unit, x.currency) + ' each', x.checked && 'updated ' + x.checked].filter(Boolean).join(' · '))}</span>
+      <span class="ctl">
+        <select data-cond="${i}" aria-label="Condition of ${esc(x.name)}">${Object.keys(COND).map(k => `<option value="${k}"${k === condOf(x) ? ' selected' : ''}>${k} · ${COND_NAMES[k]}</option>`).join('')}</select>
+        <span class="stepper"><button type="button" data-q="${i}" data-d="-1" aria-label="One fewer">−</button><b aria-live="polite">×${q}</b><button type="button" data-q="${i}" data-d="1" aria-label="One more">+</button></span>
+      </span>
+      <button class="rm" data-rm="${i}" aria-label="Remove ${esc(x.name)}">Remove</button></li>`;
+    }).join('');
   }
 
   $('#items').addEventListener('click', e => {
@@ -627,6 +764,12 @@ if (typeof document !== 'undefined') {
       else { rm.dataset.sure = '1'; rm.textContent = 'Tap again to remove'; setTimeout(() => { if (rm.isConnected) { rm.textContent = 'Remove'; delete rm.dataset.sure; } }, 3000); }
       return;
     }
+    const st = e.target.closest('[data-q]');
+    if (st) {
+      const x = col[+st.dataset.q]; if (!x) return;
+      x.qty = Math.max(1, Math.min(999, qtyOf(x) + (+st.dataset.d)));
+      saveCol(); renderCol(); return;
+    }
     const op = e.target.closest('[data-open]');
     if (op) {
       const x = col[+op.dataset.open];
@@ -635,9 +778,22 @@ if (typeof document !== 'undefined') {
     }
   });
 
+  $('#items').addEventListener('change', e => {
+    const sel = e.target.closest('select[data-cond]'); if (!sel) return;
+    const x = col[+sel.dataset.cond]; if (!x || COND[sel.value] == null) return;
+    x.cond = sel.value; saveCol(); renderCol();
+  });
+
   $('#saveCard').addEventListener('click', () => {
     if (!current || !$('#rSpin').hidden) return;
     const p = priceFor(current, currentVariant);
+    const same = col.find(x => x.refs && current.refs && x.refs[0] && current.refs[0] && x.refs[0].id === current.refs[0].id && (x.variant || null) === (p.variant || null));
+    if (same) {
+      same.qty = Math.min(999, qtyOf(same) + 1); Object.assign(same, p, { checked: today() });
+      saveCol(); renderCol();
+      $('#saveMsg').textContent = `Already saved — now ×${qtyOf(same)} ✓`;
+      return;
+    }
     col.unshift({
       id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
       refs: current.refs, name: current.name, set: current.setName,
@@ -650,21 +806,34 @@ if (typeof document !== 'undefined') {
 
   $('#refreshAll').addEventListener('click', async e => {
     const b = e.currentTarget; if (!col.length) return;
-    b.disabled = true; let done = 0, failed = 0;
+    b.disabled = true; let done = 0, failed = 0, noPrice = 0;
     for (const x of col) {
       $('#colMsg').textContent = `Updating ${++done} of ${col.length}…`;
       for (const r of x.refs || []) { cache.delete(`${PTCG}/cards/${encodeURIComponent(r.id)}`); cache.delete(`${TCGDEX}/cards/${encodeURIComponent(r.id)}`); }
-      try { const c = await refreshCard(x.refs || []); if (c) Object.assign(x, priceFor(c, x.variant), { checked: today() }); else failed++; }
+      try {
+        const c = await refreshCard(x.refs || []);
+        if (!c) failed++;
+        else { const p = priceFor(c, x.variant); if (p.price != null) Object.assign(x, p, { checked: today() }); else noPrice++; }
+      }
       catch (err) { failed++; }
     }
     saveCol(); renderCol(); b.disabled = false;
-    $('#colMsg').textContent = failed ? `Updated, but ${failed} couldn’t be reached.` : 'All prices updated.';
+    $('#colMsg').textContent = (failed ? `Updated, but ${failed} couldn’t be reached.` : 'Prices updated.') +
+      (noPrice ? ` ${noPrice} ${noPrice === 1 ? 'has' : 'have'} no ${REGION === 'eu' ? 'Cardmarket' : 'TCGplayer'} price, so the old value was kept.` : '');
   });
 
   $('#exportCol').addEventListener('click', async () => {
     const text = JSON.stringify(col);
     try { await navigator.clipboard.writeText(text); toast('Backup copied. Paste it into a note to keep it safe.'); }
     catch (e) { window.prompt('Copy this backup text:', text); }
+  });
+  $('#csvCol').addEventListener('click', () => {
+    if (!col.length) { toast('Nothing to export yet.'); return; }
+    const url = URL.createObjectURL(new Blob(['\uFEFF' + toCsv(col)], { type: 'text/csv;charset=utf-8' }));
+    const a = document.createElement('a');
+    a.href = url; a.download = `card-collection-${today()}.csv`;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
   });
   $('#importCol').addEventListener('click', () => {
     const t = window.prompt('Paste a backup you copied earlier:');
@@ -678,7 +847,8 @@ if (typeof document !== 'undefined') {
         refs: (Array.isArray(x.refs) ? x.refs : [{ src: 'tcgdex', id: x.cardId }]).filter(r => r && (r.src === 'ptcg' || r.src === 'tcgdex') && r.id).map(r => ({ src: r.src, id: String(r.id) })),
         image: httpsOnly(x.image), thumb: httpsOnly(x.thumb),
         price: num(+x.price), currency: x.currency === 'EUR' ? 'EUR' : 'USD', variant: x.variant ? String(x.variant) : null,
-        variantName: String(x.variantName || ''), checked: String(x.checked || '')
+        variantName: String(x.variantName || ''), checked: String(x.checked || ''),
+        qty: qtyOf(x), cond: condOf(x)
       }));
       col = add.concat(col); saveCol(); renderCol(); toast(`Restored ${add.length} card${add.length === 1 ? '' : 's'}.`);
     } catch (e) { toast('That doesn’t look like a backup.'); }
@@ -703,6 +873,23 @@ if (typeof document !== 'undefined') {
     } catch (err) { msg.textContent = 'Couldn’t reach the price services. Check your internet connection.'; }
   });
 
+  /* ---------- Region ---------- */
+  const RKEY = 'card-scanner-region';
+  try { const r = localStorage.getItem(RKEY); if (r === 'us' || r === 'eu') REGION = r; } catch (e) {}
+  function paintRegion() {
+    document.querySelectorAll('#regionPick button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.r === REGION)));
+  }
+  $('#regionPick').addEventListener('click', e => {
+    const b = e.target.closest('button[data-r]'); if (!b || b.dataset.r === REGION) return;
+    REGION = b.dataset.r;
+    try { localStorage.setItem(RKEY, REGION); } catch (err) {}
+    paintRegion(); renderCol();
+    if (!$('#result').hidden && current && $('#rSpin').hidden) { currentVariant = defaultVariant(current); renderResult(); }
+    if (col.some(x => (x.currency === 'EUR') !== (REGION === 'eu')))
+      $('#colMsg').textContent = 'Tap “Update all prices” to re-price your saved cards for this region.';
+  });
+  paintRegion();
+
   /* ---------- Wiring ---------- */
   $('#startScan').addEventListener('click', openCamera);
   $('#scanAgain').addEventListener('click', openCamera);
@@ -723,6 +910,9 @@ if (typeof document !== 'undefined') {
     if (document.hidden && stream) { closeCamera(); show('home'); renderCol(); }
   });
   window.addEventListener('load', () => setTimeout(() => { getWorker().catch(() => {}); tcgdexSets().catch(() => {}); }, 1500));
+
+  if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost'))
+    window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
 
   renderCol();
 })();

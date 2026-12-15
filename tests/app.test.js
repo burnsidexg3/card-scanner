@@ -1,0 +1,135 @@
+'use strict';
+// Run with: node --test tests/
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const A = require('../app.js');
+
+test('parseNumber reads common collector numbers', () => {
+  assert.deepEqual(A.parseNumber('4/102'), { num: '4', total: '102' });
+  assert.deepEqual(A.parseNumber('199/165'), { num: '199', total: '165' });
+  assert.deepEqual(A.parseNumber('TG12/TG30'), { num: 'TG12', total: 'TG30' });
+  assert.deepEqual(A.parseNumber('SWSH123'), { num: 'SWSH123', total: null });
+  assert.equal(A.parseNumber('hello world'), null);
+});
+
+test('parseNumber repairs OCR mix-ups', () => {
+  assert.deepEqual(A.parseNumber('O45/I98'), { num: '045', total: '198' });
+});
+
+test('numberVariants and bareNumber', () => {
+  assert.ok(A.numberVariants('4').includes('004'));
+  assert.ok(A.numberVariants('004').includes('4'));
+  assert.equal(A.bareNumber('004'), '4');
+  assert.equal(A.bareNumber('TG012'), 'TG12');
+});
+
+test('nameWords drops card boilerplate', () => {
+  const w = A.nameWords('BASIC Pikachu HP 60');
+  assert.ok(w.includes('Pikachu'));
+  assert.ok(!w.includes('Basic'));
+});
+
+test('regionFromLangs', () => {
+  assert.equal(A.regionFromLangs(['en-US']), 'us');
+  assert.equal(A.regionFromLangs(['en-GB']), 'eu');
+  assert.equal(A.regionFromLangs(['de-DE', 'en-US']), 'eu');
+  assert.equal(A.regionFromLangs(['en']), 'us');
+  assert.equal(A.regionFromLangs(['zh-Hant']), 'us');
+  assert.equal(A.regionFromLangs([]), 'us');
+});
+
+// A trimmed copy of what TCGdex returns today: prices sit in variants_detailed, not at the top level.
+const charizard = {
+  id: 'base1-4', localId: '4', name: 'Charizard', image: 'https://assets.tcgdex.net/en/base/base1/4',
+  set: { name: 'Base Set', cardCount: { official: 102, total: 102 } },
+  variants_detailed: [
+    { type: 'holo', subtype: 'unlimited', pricing: {
+      cardmarket: { updated: '2026-12-15', idProduct: 273699, avg: 394.16, low: 85, trend: 185.89, 'trend-holo': 123.63 },
+      tcgplayer: { updated: '2026-12-15', holofoil: { productId: 42382, lowPrice: 497.06, midPrice: 650.11, highPrice: 3499.1, marketPrice: 991.32 } } } },
+    { type: 'holo', subtype: 'shadowless', stamp: ['1st-edition'], pricing: { cardmarket: { updated: '2026-12-15', idProduct: 660224, avg: 1280, low: 979, trend: 3096.21 }, tcgplayer: null } },
+    { type: 'holo', subtype: 'shadowless', pricing: { cardmarket: { updated: '2026-12-15', idProduct: 660224, avg: 1280, low: 979, trend: 3096.21 }, tcgplayer: null } },
+    { type: 'holo', subtype: '1999-2000-copyright' }
+  ]
+};
+
+test('fromTcgdex reads prices from variants_detailed', () => {
+  const c = A.fromTcgdex(charizard);
+  assert.equal(c.tcg.variants.length, 1);
+  assert.equal(c.tcg.variants[0].key, 'holofoil');
+  assert.equal(c.tcg.variants[0].best, 991.32);
+});
+
+test('fromTcgdex keeps different Cardmarket printings apart', () => {
+  const list = A.cmList(A.fromTcgdex(charizard));
+  assert.equal(list.length, 2);
+  assert.deepEqual(list.map(x => x.name), ['Unlimited', 'Shadowless']);
+  assert.equal(list[1].trend, 3096.21);
+});
+
+test('fromTcgdex still reads the old top-level pricing', () => {
+  const c = A.fromTcgdex({ id: 'x-1', localId: '1', name: 'Old', pricing: { tcgplayer: { normal: { marketPrice: 1.5 } }, cardmarket: { trend: 2 } } });
+  assert.equal(c.tcg.variants[0].best, 1.5);
+  assert.equal(c.cm.trend, 2);
+});
+
+test('fromTcgdex separates TCGplayer printings with different products', () => {
+  const c = A.fromTcgdex({ id: 'x-2', localId: '2', name: 'Two', variants_detailed: [
+    { subtype: 'unlimited', pricing: { tcgplayer: { holofoil: { productId: 1, marketPrice: 10 } } } },
+    { subtype: 'shadowless', pricing: { tcgplayer: { holofoil: { productId: 2, marketPrice: 50 } } } }
+  ] });
+  assert.equal(c.tcg.variants.length, 2);
+  assert.deepEqual(c.tcg.variants.map(v => v.name), ['Holo · Unlimited', 'Holo · Shadowless']);
+});
+
+test('fromTcgdex tolerates cards with no prices', () => {
+  const c = A.fromTcgdex({ id: 'x-3', localId: '3', name: 'None' });
+  assert.equal(c.tcg, null);
+  assert.equal(c.cm, null);
+});
+
+test('mergeCards fills in prices from the other source and keeps both refs', () => {
+  const a = { name: 'Charizard', number: '4', total: '102', refs: [{ src: 'ptcg', id: 'a' }], tcg: null, cm: null };
+  const b = A.fromTcgdex(charizard);
+  const [m] = A.mergeCards([a, b]);
+  assert.equal(m.refs.length, 2);
+  assert.ok(m.tcg && m.tcg.variants.length === 1);
+  assert.equal(A.cmList(m).length, 2);
+});
+
+test('matchNumber checks number and set size', () => {
+  const cards = [{ number: '4', total: '102' }, { number: '4', total: '165' }, { number: '5', total: '102' }];
+  assert.equal(A.matchNumber(cards, { num: '004', total: '102' }).length, 1);
+});
+
+test('set codes narrow a list of candidates', () => {
+  assert.deepEqual(A.parseSetCodes('045/198 SVI EN').sort(), ['SVI']);
+  const cards = [{ name: 'A', setCode: 'SVI' }, { name: 'B', setCode: 'PAL' }];
+  assert.deepEqual(A.narrowBySet(cards, ['PAL']).map(c => c.name), ['B']);
+  assert.equal(A.narrowBySet(cards, ['XYZ']).length, 2); // no match: leave the list alone
+  assert.equal(A.narrowBySet([cards[0]], ['PAL']).length, 1);
+});
+
+test('collection value uses condition and quantity', () => {
+  assert.equal(A.condValue({ price: 10 }), 10);
+  assert.equal(A.condValue({ price: 10, cond: 'LP', qty: 2 }), 17);
+  assert.equal(A.condValue({ price: null }), null);
+  assert.equal(A.qtyOf({ qty: 0 }), 1);
+  assert.equal(A.condOf({ cond: 'bogus' }), 'NM');
+});
+
+test('toCsv escapes quotes and blocks spreadsheet formulas', () => {
+  const csv = A.toCsv([
+    { name: '=HYPERLINK("x")', set: 'Base, Set', number: '4/102', variantName: 'Holo', price: 12.5, currency: 'USD', cond: 'LP', qty: 2, checked: '2026-12-15' }
+  ]);
+  const [head, row] = csv.split('\r\n');
+  assert.ok(head.startsWith('Name,Set,Number'));
+  assert.ok(row.startsWith('"\'=HYPERLINK(""x"")","Base, Set",4/102,Holo,LP,2,12.50,USD,21.25'));
+});
+
+test('mergeCards prefers the source that lists more Cardmarket printings but keeps its link', () => {
+  const ptcg = { name: 'Charizard', number: '4', total: '102', refs: [{ src: 'ptcg', id: 'a' }], tcg: null, cm: { trend: 4000, url: 'https://example.com/cm' } };
+  const [m] = A.mergeCards([ptcg, A.fromTcgdex(charizard)]);
+  assert.equal(A.cmList(m).length, 2);
+  assert.equal(m.cm.url, 'https://example.com/cm');
+  assert.equal(m.cmv[1].url, 'https://example.com/cm');
+});

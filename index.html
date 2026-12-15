@@ -32,6 +32,14 @@
     </div>
   </header>
 
+  <section class="wrap panel regionpick" aria-label="Price region">
+    <span class="muted small">Show prices for</span>
+    <div id="regionPick" class="chips" role="group" aria-label="Price region">
+      <button type="button" data-r="us" aria-pressed="true">United States · TCGplayer ($)</button>
+      <button type="button" data-r="eu" aria-pressed="false">Europe · Cardmarket (€)</button>
+    </div>
+  </section>
+
   <section class="wrap panel" id="searchPanel">
     <h2>Or type it in</h2>
     <form id="searchForm" class="row">
@@ -50,6 +58,7 @@
     </div>
     <div class="row tools">
       <button id="refreshAll" class="btn ghost">Update all prices</button>
+      <button id="csvCol" class="btn ghost">Download CSV</button>
       <button id="exportCol" class="btn ghost">Copy backup</button>
       <button id="importCol" class="btn ghost">Restore backup</button>
     </div>
