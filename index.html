@@ -35,28 +35,39 @@
     <button type="button" id="regionChip" class="chip"><i class="dot" aria-hidden="true"></i><span id="regionChipText">US · $</span></button>
   </header>
 
-  <section class="hvalue">
-    <div class="muted small">Collection value</div>
-    <div class="hrow"><strong id="hTotal">$0.00</strong><span id="hDelta" class="delta" hidden></span></div>
-    <div id="hDeltaNote" class="dim small"></div>
+  <section class="scanhero">
+    <div class="heroart" aria-hidden="true">
+      <span class="hcard"><i></i><b></b><b></b></span>
+      <i class="hc tl"></i><i class="hc tr"></i><i class="hc bl"></i><i class="hc br"></i>
+      <i class="hline"></i>
+    </div>
+    <div class="herotext">
+      <h1>What’s your card worth?</h1>
+      <p>Point your camera at any card. We read it and pull today’s prices.</p>
+    </div>
+    <div class="herobtns">
+      <button type="button" id="heroScan" class="herobtn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M7 12h10"/></svg>Scan a card</button>
+      <button type="button" id="heroSearch" class="herosq" aria-label="Search by name or number"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg></button>
+    </div>
   </section>
 
-  <section class="bento">
-    <button type="button" id="hTop" class="tile wide" hidden>
-      <img id="hTopImg" class="thumb tilt" alt="">
-      <span class="tmid"><span class="tlabel">Most valuable</span><span class="tname" id="hTopName"></span><span class="tmeta" id="hTopMeta"></span></span>
-      <span class="tend"><span class="tprice" id="hTopVal"></span><span class="tchg" id="hTopChg"></span></span>
+  <button type="button" id="hValue" class="valuerow">
+    <span class="vmid">
+      <span class="vlabel" id="hValueLabel">Collection value</span>
+      <span class="hrow"><strong id="hTotal">$0.00</strong><span id="hDelta" class="delta" hidden></span></span>
+      <span id="hDeltaNote" class="dim small"></span>
+    </span>
+    <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
+  </button>
+
+  <section class="duo">
+    <button type="button" id="hTop" class="minitile" hidden>
+      <img id="hTopImg" class="minithumb" alt="">
+      <span class="mtext"><span class="mlabel">Most valuable</span><span class="mname" id="hTopName"></span><span class="mprice" id="hTopVal"></span></span>
     </button>
-    <button type="button" id="hEmpty" class="tile wide empty">
-      <span class="tmid"><span class="tname">Scan your first card</span><span class="tmeta">Tap the red button below and point your camera at a card.</span></span>
-    </button>
-    <button type="button" id="hCount" class="tile">
-      <svg viewBox="0 0 24 24" aria-hidden="true" class="ticon"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="9" rx="1.5"/><rect x="3" y="15" width="7" height="6" rx="1.5"/><rect x="14" y="15" width="7" height="6" rx="1.5"/></svg>
-      <span><b id="hCountN">0</b><span class="tmeta" id="hCountMeta">cards</span></span>
-    </button>
-    <button type="button" id="hTop10" class="tile ruby">
-      <svg viewBox="0 0 24 24" aria-hidden="true" class="ticon"><path d="M4 19V9M10 19V5M16 19v-7M22 19H2"/></svg>
-      <span><span class="tname">Top 10 in a set</span><span class="tmeta">Find the chase cards</span></span>
+    <button type="button" id="hTop10" class="minitile">
+      <span class="miniicon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V9M10 19V5M16 19v-7M22 19H2"/></svg></span>
+      <span class="mtext"><span class="mname">Top 10 in a set</span><span class="mlabel">Chase cards</span></span>
     </button>
   </section>
 

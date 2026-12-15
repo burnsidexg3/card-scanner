@@ -91,9 +91,45 @@ svg{flex:none}
 /* ---------- home ---------- */
 .apphead{display:flex;align-items:center;justify-content:space-between}
 .brand{display:flex;align-items:center;gap:10px;font-weight:600;font-size:19px;letter-spacing:-.02em}
-.hvalue{padding-top:26px}
+/* scan hero */
+.scanhero{position:relative;overflow:hidden;margin-top:16px;border-radius:28px;background:var(--ruby);color:#fff;padding:22px 20px 20px}
+.herotext{position:relative;max-width:min(62%,300px)}
+.herotext h1{font-size:clamp(28px,8vw,34px);line-height:1.05;letter-spacing:-.03em}
+.herotext p{margin:10px 0 0;font-size:14px;line-height:1.4;color:#FBD5DB}
+.heroart{position:absolute;right:-8px;top:14px;width:122px;height:150px}
+.hcard{position:absolute;left:18px;top:15px;width:86px;height:120px;border-radius:8px;background:#E9C13B;padding:5px;transform:rotate(9deg);box-shadow:0 16px 30px rgba(0,0,0,.35);display:block}
+.hcard i{display:block;height:46%;border-radius:3px;background:#E8743B}
+.hcard b{display:block;height:4px;width:80%;margin-top:8px;border-radius:2px;background:#CDA62A}
+.hcard b+b{width:62%;margin-top:6px}
+.hc{position:absolute;width:26px;height:26px;border:4px solid #fff}
+.hc.tl{left:0;top:0;border-right:0;border-bottom:0;border-top-left-radius:14px}
+.hc.tr{right:0;top:0;border-left:0;border-bottom:0;border-top-right-radius:14px}
+.hc.bl{left:0;bottom:0;border-right:0;border-top:0;border-bottom-left-radius:14px}
+.hc.br{right:0;bottom:0;border-left:0;border-top:0;border-bottom-right-radius:14px}
+.hline{position:absolute;left:8px;right:8px;top:86px;height:3px;border-radius:2px;background:#fff;box-shadow:0 0 14px 3px rgba(255,143,163,.9);animation:hsweep 2.2s ease-in-out infinite alternate}
+@keyframes hsweep{from{top:26px}to{top:120px}}
+.herobtns{position:relative;display:flex;gap:10px;margin-top:22px}
+.herobtn{flex:1 1 0;height:56px;border:0;border-radius:18px;background:#fff;color:#0A0A0B;display:flex;align-items:center;justify-content:center;gap:10px;font-weight:600;font-size:17px;box-shadow:0 10px 24px rgba(0,0,0,.25)}
+.herobtn svg{width:22px;height:22px;fill:none;stroke:var(--ruby-fill);stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
+.herosq{width:56px;height:56px;flex:none;border:0;border-radius:18px;background:rgba(0,0,0,.24);box-shadow:inset 0 0 0 1px rgba(255,255,255,.18);display:grid;place-items:center;color:#fff}
+.herosq svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round}
+/* value row + two tiles */
+.valuerow{display:flex;align-items:center;gap:12px;width:100%;margin-top:12px;padding:14px 16px;border:0;border-radius:22px;background:var(--surface);box-shadow:inset 0 0 0 1px var(--line);text-align:left;color:var(--ink)}
+.vmid{flex:1 1 0;min-width:0;display:flex;flex-direction:column}
+.vlabel{font-size:12px;color:var(--muted);font-weight:500}
+.valuerow .chev{width:18px;height:18px;fill:none;stroke:var(--dim);stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+.duo{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:10px}
+.duo .solo{grid-column:span 2}
+.minitile{display:flex;align-items:center;gap:10px;padding:12px;border:0;border-radius:22px;background:var(--surface);box-shadow:inset 0 0 0 1px var(--line);text-align:left;color:var(--ink);min-height:80px}
+.minithumb{width:40px;aspect-ratio:63/88;object-fit:cover;border-radius:5px;background:var(--surface2);transform:rotate(-4deg);flex:none}
+.miniicon{width:40px;height:40px;flex:none;border-radius:12px;background:var(--surface2);display:grid;place-items:center}
+.miniicon svg{width:20px;height:20px;fill:none;stroke:var(--ruby-text);stroke-width:2;stroke-linecap:round}
+.mtext{min-width:0;display:flex;flex-direction:column}
+.minitile .mlabel{font-size:12px;color:var(--muted);font-weight:500}
+.minitile .mname{font-weight:600;font-size:14px;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.minitile .mprice{font-weight:600;font-size:14px;color:var(--accent-text)}
 .hrow{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
-#hTotal{font-weight:600;font-size:clamp(40px,12vw,52px);letter-spacing:-.04em;line-height:1.05}
+#hTotal{font-weight:600;font-size:30px;letter-spacing:-.035em;line-height:1.1}
 .delta{display:inline-flex;align-items:center;height:26px;padding:0 9px;border-radius:999px;background:var(--chip-bg);color:var(--up);font-size:13px;font-weight:600}
 .delta.down{background:rgba(248,113,113,.14);color:var(--down)}
 #hDeltaNote{margin-top:2px}
@@ -314,3 +350,4 @@ svg{flex:none}
 #toast{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom) + 96px);transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:14px;z-index:40;max-width:90vw;text-align:center;font-size:14px;font-weight:500}
 
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+#hTop10 .mname{white-space:normal}

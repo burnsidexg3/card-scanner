@@ -1220,30 +1220,25 @@ if (typeof document !== 'undefined') {
     } else { dEl.hidden = true; $('#hDeltaNote').textContent = n ? 'Update prices in Collection to track changes' : ''; }
 
     const top = col.filter(x => x.currency === cur).sort((a, b) => (condValue(b) || 0) - (condValue(a) || 0))[0];
-    $('#hTop').hidden = !top; $('#hEmpty').hidden = !!top;
+    $('#hTop').hidden = !top; $('#hTop10').classList.toggle('solo', !top);
+    $('#hValueLabel').textContent = n ? `Collection value · ${n} ${n === 1 ? 'card' : 'cards'}` : 'Collection value';
     if (top) {
       $('#hTopImg').src = thumbOf(top); $('#hTopImg').hidden = !thumbOf(top);
       $('#hTopName').textContent = top.name;
-      $('#hTopMeta').textContent = [top.set, top.number, top.variantName].filter(Boolean).join(' · ');
       $('#hTopVal').textContent = money(condValue(top), top.currency);
-      const chg = num(top.prevPrice) && num(top.price) ? (top.price - top.prevPrice) / top.prevPrice * 100 : null;
-      const c = $('#hTopChg');
-      c.textContent = chg == null || Math.abs(chg) < 0.05 ? '' : `${chg >= 0 ? '▲' : '▼'} ${Math.abs(chg).toFixed(1)}%`;
-      c.className = 'tchg' + (chg != null && chg < 0 ? ' down' : '');
       $('#hTop').dataset.id = top.id;
     }
-    $('#hCountN').textContent = String(n);
-    $('#hCountMeta').textContent = `${n === 1 ? 'card' : 'cards'} · ${col.length} ${col.length === 1 ? 'printing' : 'printings'}`;
 
     $('#hRecentWrap').hidden = !recent.length;
     $('#hRecent').innerHTML = recent.slice(0, 10).map((x, i) => `<button type="button" class="rcard" data-r="${i}">${img(x.thumb || x.image, '')}<b>${esc(x.name)}</b><span>${esc(x.price != null ? money(x.price, x.currency) : x.setName)}</span></button>`).join('');
   }
   $('#hRecent').addEventListener('click', e => { const b = e.target.closest('[data-r]'); if (b && recent[+b.dataset.r]) openRecent(recent[+b.dataset.r]); });
   $('#hTop').addEventListener('click', () => { const x = col.find(y => y.id === $('#hTop').dataset.id); if (x) openSaved(x); });
-  $('#hCount').addEventListener('click', () => show('collection'));
+  $('#hValue').addEventListener('click', () => show('collection'));
+  $('#heroScan').addEventListener('click', () => openCamera());
+  $('#heroSearch').addEventListener('click', () => { show('explore'); $('#qName').focus(); });
   $('#hSeeAll').addEventListener('click', () => show('collection'));
   $('#hTop10').addEventListener('click', () => { show('explore'); fillSets(); setTimeout(() => $('#qSet').focus(), 50); });
-  $('#hEmpty').addEventListener('click', () => openCamera());
 
   const openSaved = x => {
     const [n, t] = String(x.number || '').split('/');
