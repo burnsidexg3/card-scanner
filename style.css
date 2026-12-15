@@ -111,6 +111,17 @@ footer{padding-bottom:calc(env(safe-area-inset-bottom) + 30px);padding-top:10px}
 .links{display:flex;flex-wrap:wrap;gap:8px}
 .links a{display:inline-flex;align-items:center;min-height:44px;padding:8px 14px;border-radius:12px;border:1px solid var(--line);text-decoration:none;color:var(--ink);font-weight:600}
 
+/* loading circle */
+.spin{display:inline-block;flex:none;width:18px;height:18px;border-radius:50%;border:3px solid currentColor;border-right-color:transparent;opacity:.85;animation:spin .75s linear infinite;vertical-align:-3px}
+.spin.big{width:26px;height:26px;border-width:4px;color:var(--sun)}
+@keyframes spin{to{transform:rotate(1turn)}}
+.statusrow{display:flex;align-items:center;justify-content:center;gap:10px}
+.statusrow.left{justify-content:flex-start;gap:8px}
+#camType{margin-top:12px;min-height:44px;font-size:15px}
+.btn.light{color:#fff;border-color:#ffffff55}
+#searchMsg .spin{color:var(--red)}
+#rSpin{color:var(--red)}
+
 #toast{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom) + 20px);transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:12px;z-index:40;max-width:90vw;text-align:center}
 
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}

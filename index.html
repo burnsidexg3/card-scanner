@@ -59,7 +59,7 @@
   </section>
 
   <footer class="wrap muted small">
-    Card data and prices from <a href="https://tcgdex.dev" target="_blank" rel="noopener">TCGdex</a> (TCGplayer and Cardmarket). Prices are estimates; check recent sales before buying or selling. Not affiliated with Nintendo, The Pokémon Company or any marketplace.
+    Card data and prices from <a href="https://pokemontcg.io" target="_blank" rel="noopener">pokemontcg.io</a> and <a href="https://tcgdex.dev" target="_blank" rel="noopener">TCGdex</a> (TCGplayer and Cardmarket). Prices are estimates; check recent sales before buying or selling. Not affiliated with Nintendo, The Pokémon Company or any marketplace.
   </footer>
 </main>
 
@@ -78,9 +78,10 @@
     </button>
   </div>
   <div class="cambottom">
-    <p id="camStatus" aria-live="polite">Starting camera…</p>
+    <div class="statusrow"><span id="camSpin" class="spin big" aria-hidden="true"></span><p id="camStatus" aria-live="polite">Starting camera…</p></div>
     <p id="camRead" class="small"></p>
     <div id="camPicker" class="picker dark"></div>
+    <button id="camType" class="btn ghost light">Type it in instead</button>
   </div>
 </section>
 
@@ -97,7 +98,7 @@
         <h2 id="rName"></h2>
         <p id="rMeta" class="muted"></p>
         <div class="value">
-          <span class="muted small" id="rValLabel">TCGplayer market price</span>
+          <span class="muted small statusrow left"><span id="rSpin" class="spin" aria-hidden="true" hidden></span><span id="rValLabel">TCGplayer market price</span></span>
           <strong id="rVal"></strong>
           <span id="rRange" class="muted small"></span>
         </div>
