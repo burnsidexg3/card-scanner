@@ -1141,12 +1141,17 @@ if (typeof document !== 'undefined') {
   let recent = [];
   try { recent = JSON.parse(localStorage.getItem(RECENT_KEY) || '[]'); if (!Array.isArray(recent)) recent = []; } catch (e) { recent = []; }
   const refKey = r => r && r[0] ? `${r[0].src}|${r[0].id}|${r[0].lang || 'en'}` : '';
+  // The same printing can come back from either price service, so match on any shared id or on name + number + language.
+  const recentKey = x => `${String(x.name || '').toLowerCase().replace(/[^a-z0-9]/g, '')}|${bareNumber(x.number)}|${totalDigits(x.total)}|${x.lang || 'en'}`;
+  const sameRecent = (a, b) => recentKey(a) === recentKey(b) ||
+    (a.refs || []).some(r => (b.refs || []).some(q => r.src === q.src && r.id === q.id && (r.lang || 'en') === (q.lang || 'en')));
+  recent = recent.filter((x, i) => recent.findIndex(y => sameRecent(x, y)) === i);
   function recordRecent(c) {
     if (!c || !c.refs || !c.refs.length) return;
-    const p = priceFor(c, currentVariant), k = refKey(c.refs);
-    recent = [{ refs: c.refs, name: c.name, setName: c.setName || '', number: c.number || '', total: c.total || '', thumb: c.thumb || '', image: c.image || '',
-      lang: c.lang || 'en', graded: c.graded || '', price: p.price, currency: p.currency, variant: p.variant, at: Date.now() },
-      ...recent.filter(x => refKey(x.refs) !== k)].slice(0, 60);
+    const p = priceFor(c, currentVariant);
+    const entry = { refs: c.refs, name: c.name, setName: c.setName || '', number: c.number || '', total: c.total || '', thumb: c.thumb || '', image: c.image || '',
+      lang: c.lang || 'en', graded: c.graded || '', price: p.price, currency: p.currency, variant: p.variant, at: Date.now() };
+    recent = [entry, ...recent.filter(x => !sameRecent(x, entry))].slice(0, 60);
     try { localStorage.setItem(RECENT_KEY, JSON.stringify(recent)); } catch (e) {}
   }
   const openRecent = x => showResult({ name: x.name, number: x.number, total: x.total, setName: x.setName, image: x.image, thumb: x.thumb, refs: x.refs || [], lang: x.lang, graded: x.graded || undefined, partial: true, tcg: null, cm: null }, x.variant, true);
