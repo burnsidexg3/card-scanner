@@ -273,10 +273,53 @@ function ptcgQuery(ni, words) {
   return parts.join(' ');
 }
 
+// ----- Camera image helpers (pure, so they can be tested without a camera) -----
+
+// Local-contrast black/white conversion: text turns black on white even with uneven light or glare.
+// `gray` is w*h values 0-255. Light-on-dark strips are flipped first so the text is always the dark part.
+function adaptiveBinarize(gray, w, h, win = 31, ratio = 0.85) {
+  const n = w * h;
+  let mean = 0; for (let i = 0; i < n; i++) mean += gray[i];
+  const flip = mean / n < 105;
+  const g = new Uint8Array(n); for (let i = 0; i < n; i++) g[i] = flip ? 255 - gray[i] : gray[i];
+  const W = w + 1, ii = new Float64Array(W * (h + 1));
+  for (let y = 0; y < h; y++) {
+    let row = 0;
+    for (let x = 0; x < w; x++) { row += g[y * w + x]; ii[(y + 1) * W + x + 1] = ii[y * W + x + 1] + row; }
+  }
+  const half = win >> 1, out = new Uint8Array(n);
+  for (let y = 0; y < h; y++) {
+    const y0 = Math.max(0, y - half), y1 = Math.min(h, y + half + 1);
+    for (let x = 0; x < w; x++) {
+      const x0 = Math.max(0, x - half), x1 = Math.min(w, x + half + 1);
+      const m = (ii[y1 * W + x1] - ii[y0 * W + x1] - ii[y1 * W + x0] + ii[y0 * W + x0]) / ((x1 - x0) * (y1 - y0));
+      out[y * w + x] = g[y * w + x] < m * ratio ? 0 : 255;
+    }
+  }
+  return out;
+}
+
+// Variance of the Laplacian: higher means a sharper (better focused) image.
+function sharpness(gray, w, h) {
+  let sum = 0, sum2 = 0, n = 0;
+  for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
+    const i = y * w + x, l = 4 * gray[i] - gray[i - 1] - gray[i + 1] - gray[i - w] - gray[i + w];
+    sum += l; sum2 += l * l; n++;
+  }
+  return n ? sum2 / n - (sum / n) ** 2 : 0;
+}
+
+// Count how often a number has been read recently (older reads expire), so one bad frame can't decide.
+function tallyVote(votes, label, now, ttl = 4000) {
+  for (let i = votes.length - 1; i >= 0; i--) if (now - votes[i].t > ttl) votes.splice(i, 1);
+  votes.push({ label, t: now });
+  return votes.filter(v => v.label === label).length;
+}
+
 if (typeof module !== 'undefined') {
   module.exports = { cleanDigits, parseNumber, numberVariants, bareNumber, nameWords, variantName, fromTcgdex, fromPtcg,
     mergeCards, matchNumber, matchName, ptcgQuery, cardKey, regionFromLangs, cmList, condValue, unitValue, qtyOf, condOf, toCsv,
-    parseSetCodes, narrowBySet };
+    parseSetCodes, narrowBySet, adaptiveBinarize, sharpness, tallyVote };
 }
 
 /* ================= App ================= */
@@ -414,9 +457,13 @@ if (typeof document !== 'undefined') {
   }
 
   /* ---------- Camera ---------- */
-  let stream = null, scanning = false, loopTimer = null, torchOn = false, side = 0, startedAt = 0;
-  let lastNum = '', hits = 0;
+  let stream = null, scanning = false, loopTimer = null, torchOn = false, startedAt = 0;
+  let votes = [], forceRead = false, bestSharp = 0, blurSkips = 0, cycle = 0, attempt = 0, good = null, goodMiss = 0, curParams = '';
   const tried = new Map();
+  const DEBUG = /[?&]debug\b/.test((typeof location !== 'undefined' && location.search) || '');
+  // The number is bottom-left on modern cards and bottom-right on older ones; two image treatments cope with glare and dark cards.
+  const COMBOS = [{ x: 0, mode: 'stretch' }, { x: 0.42, mode: 'stretch' }, { x: 0, mode: 'adaptive' }, { x: 0.42, mode: 'adaptive' }];
+  const NUM_CHARS = '0123456789/ABCDEFGHIJKLMNOPQRSTUVWXYZ';
 
   function setGuide(state) { $('#guide').className = 'guide ' + state; }
   function camStatus(t, sub, spin = true) {
@@ -427,7 +474,7 @@ if (typeof document !== 'undefined') {
 
   async function openCamera() {
     show('camera');
-    $('#camPicker').innerHTML = ''; $('#freeze').hidden = true; setGuide('searching'); $('#camType').hidden = false;
+    $('#camPicker').innerHTML = ''; $('#freeze').hidden = true; setGuide('searching'); $('#camType').hidden = false; $('#camShot').hidden = false;
     camStatus('Starting camera…', '');
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       camStatus('This browser can’t use the camera here.', 'Open the site over https in Safari or Chrome.', false);
@@ -457,7 +504,7 @@ if (typeof document !== 'undefined') {
     if (!stream) return;
     tcgdexSets().catch(() => {});
     camStatus('Fit the card inside the box', 'Checking for the card number…');
-    scanning = true; lastNum = ''; hits = 0; startedAt = Date.now(); tried.clear();
+    scanning = true; votes = []; forceRead = false; bestSharp = 0; blurSkips = 0; good = null; goodMiss = 0; startedAt = Date.now(); tried.clear();
     loop();
   }
 
@@ -471,10 +518,12 @@ if (typeof document !== 'undefined') {
   async function loop() {
     if (!scanning) return;
     try {
-      const r = await readFrame();
+      const force = forceRead; forceRead = false;
+      const r = await readFrame(force);
       if (scanning) {
-        if (r) await handleRead(r);
-        else if (Date.now() - startedAt > 12000) camStatus('Can’t read the number yet', 'Move closer so the card fills the box, add light, avoid glare — or tap “Type it in”');
+        if (r) await handleRead(r, force);
+        else if (force) camStatus('Still can’t read the number', 'Try more light, less glare, a steadier hand — or tap “Type it in”');
+        else if (Date.now() - startedAt > 12000) camStatus('Can’t read the number yet', 'Move closer so the card fills the box, add light, avoid glare — or tap “Read now” or “Type it in”');
       }
     } catch (e) { console.warn(e); }
     if (scanning) loopTimer = setTimeout(loop, 120);
@@ -489,8 +538,9 @@ if (typeof document !== 'undefined') {
     return { x: (g.left - c.left + ox) / s, y: (g.top - c.top + oy) / s, w: g.width / s, h: g.height / s };
   }
 
-  // Crop part of the card (fractions of the guide box), enlarge, grayscale, stretch contrast.
-  function grab(r, fx, fy, fw, fh, targetW) {
+  // Crop part of the card (fractions of the guide box), enlarge, grayscale and clean up.
+  // mode 'stretch' = stretch the contrast; 'adaptive' = local-contrast black/white (copes with glare and uneven light).
+  function grab(r, fx, fy, fw, fh, targetW, mode = 'stretch') {
     const v = $('#video');
     const sx = Math.max(0, r.x + fx * r.w), sy = Math.max(0, r.y + fy * r.h);
     const sw = Math.min(v.videoWidth - sx, fw * r.w), sh = Math.min(v.videoHeight - sy, fh * r.h);
@@ -509,25 +559,72 @@ if (typeof document !== 'undefined') {
     acc = 0; for (let i = 255; i >= 0; i--) { acc += hist[i]; if (acc > n * 0.02) { hi = i; break; } }
     const span = Math.max(40, hi - lo);
     for (let i = 0; i < p.length; i += 4) { const g = Math.max(0, Math.min(255, (p[i] - lo) * 255 / span)); p[i] = p[i + 1] = p[i + 2] = g; }
+    if (mode === 'adaptive') {
+      const gray = new Uint8Array(n); for (let i = 0; i < n; i++) gray[i] = p[i * 4];
+      const bw = adaptiveBinarize(gray, c.width, c.height, Math.max(15, (c.height / 3) | 1), 0.85);
+      for (let i = 0; i < n; i++) p[i * 4] = p[i * 4 + 1] = p[i * 4 + 2] = bw[i];
+      ctx.putImageData(d, 0, 0);
+      // white margin around the text helps the reader
+      const pad = 16, c2 = document.createElement('canvas');
+      c2.width = c.width + pad * 2; c2.height = c.height + pad * 2;
+      const x2 = c2.getContext('2d'); x2.fillStyle = '#fff'; x2.fillRect(0, 0, c2.width, c2.height); x2.drawImage(c, pad, pad);
+      return c2;
+    }
     ctx.putImageData(d, 0, 0);
     return c;
   }
 
   async function ocr(canvas, psm, whitelist) {
-    const w = await getWorker();
-    await w.setParameters({ tessedit_pageseg_mode: psm, tessedit_char_whitelist: whitelist });
+    const w = await getWorker(), key = psm + '|' + whitelist;
+    if (key !== curParams) { await w.setParameters({ tessedit_pageseg_mode: psm, tessedit_char_whitelist: whitelist }); curParams = key; }
     return (await w.recognize(canvas)).data.text || '';
   }
 
-  // Each pass reads one half of the bottom strip (number is bottom-left on modern cards, bottom-right on older ones).
-  async function readFrame() {
+  // How sharp the number strip is right now (cheap, on a small copy), so blurry frames aren't wasted on the text reader.
+  function stripSharpness(r) {
+    const v = $('#video'), w = 320, h = Math.max(8, Math.round(w * 0.145 * r.h / r.w));
+    const c = document.createElement('canvas'); c.width = w; c.height = h;
+    const ctx = c.getContext('2d', { willReadFrequently: true });
+    ctx.drawImage(v, r.x, r.y + 0.85 * r.h, r.w, 0.145 * r.h, 0, 0, w, h);
+    const p = ctx.getImageData(0, 0, w, h).data, g = new Uint8Array(w * h);
+    for (let i = 0; i < g.length; i++) g[i] = 0.299 * p[i * 4] + 0.587 * p[i * 4 + 1] + 0.114 * p[i * 4 + 2];
+    return sharpness(g, w, h);
+  }
+
+  // Mostly re-use the treatment that last worked, and keep trying the others now and then.
+  function pickCombo() {
+    attempt++;
+    if (good && attempt % 3 !== 0) return good;
+    cycle = (cycle + 1) % COMBOS.length;
+    return COMBOS[cycle];
+  }
+
+  function dbg(canvas, text) {
+    if (!DEBUG) return;
+    let box = $('#dbg');
+    if (!box) { box = document.createElement('div'); box.id = 'dbg'; box.style.cssText = 'margin-top:8px;font:12px monospace;text-align:left'; $('.cambottom').appendChild(box); }
+    canvas.style.cssText = 'width:100%;background:#fff';
+    box.innerHTML = ''; box.appendChild(canvas); box.appendChild(document.createTextNode(text.replace(/\s+/g, ' ').trim()));
+  }
+
+  // Read the collector number from the bottom strip. `force` (the Read now button) tries every treatment on this frame.
+  async function readFrame(force) {
     const r = guideInVideo(); if (!r) return null;
-    side = 1 - side;
-    const strip = grab(r, side ? 0.0 : 0.45, 0.855, 0.55, 0.14, 1600);
-    const text = await ocr(strip, '11', '0123456789/ABCDEFGHIJKLMNOPQRSTUVWXYZ');
-    const ni = parseNumber(text);
-    if (ni) ni.setCodes = parseSetCodes(text);
-    return ni ? { ni, r } : null;
+    if (!force) {
+      const sh = stripSharpness(r);
+      bestSharp = Math.max(sh, bestSharp * 0.97);
+      if (sh < bestSharp * 0.4 && blurSkips < 3) { blurSkips++; camStatus('Focusing…', 'Hold steady'); return null; }
+      blurSkips = 0;
+    }
+    for (const cb of force ? COMBOS : [pickCombo()]) {
+      const strip = grab(r, cb.x, 0.85, 0.58, 0.145, 1600, cb.mode);
+      const text = await ocr(strip, '11', NUM_CHARS);
+      dbg(strip, `${cb.mode} ${cb.x ? 'right' : 'left'}: ${text}`);
+      const ni = parseNumber(text);
+      if (ni) { ni.setCodes = parseSetCodes(text); good = cb; goodMiss = 0; return { ni, r }; }
+      if (good === cb && ++goodMiss >= 4) { good = null; goodMiss = 0; }
+    }
+    return null;
   }
 
   async function readName(r) {
@@ -535,14 +632,14 @@ if (typeof document !== 'undefined') {
     return nameWords(await ocr(top, '6', ''));
   }
 
-  async function handleRead({ ni, r }) {
+  async function handleRead({ ni, r }, force) {
     const label = ni.total ? `${ni.num}/${ni.total}` : ni.num;
-    // Need the same number twice in a row so one misread can't pick the wrong card.
-    hits = label === lastNum ? hits + 1 : 1; lastNum = label;
+    // Need the same number twice within a few seconds so one misread can't pick the wrong card (Read now skips this).
+    const seen = tallyVote(votes, label, Date.now());
     setGuide('reading');
-    if (hits < 2) { camStatus('Reading the card…', `#${label} — hold steady`); return; }
+    if (!force && seen < 2) { camStatus('Reading the card…', `#${label} — hold steady`); return; }
     const t = tried.get(label);
-    if (t && Date.now() - t < 10000) return;
+    if (!force && t && Date.now() - t < 10000) return;
     tried.set(label, Date.now());
 
     camStatus('Checking prices…', `#${label}`);
@@ -560,7 +657,7 @@ if (typeof document !== 'undefined') {
 
     scanning = false; clearTimeout(loopTimer);
     freezeFrame();
-    setGuide('found'); $('#camType').hidden = true;
+    setGuide('found'); $('#camType').hidden = true; $('#camShot').hidden = true;
     if (cards.length === 1) {
       camStatus('Found: ' + cards[0].name, `#${label} · ${cards[0].setName}`, false);
       await wait(900);
@@ -894,6 +991,7 @@ if (typeof document !== 'undefined') {
   $('#startScan').addEventListener('click', openCamera);
   $('#scanAgain').addEventListener('click', openCamera);
   $('#closeCam').addEventListener('click', () => { closeCamera(); show('home'); renderCol(); });
+  $('#camShot').addEventListener('click', () => { if (scanning) { forceRead = true; camStatus('Reading…', 'Hold the card still'); } });
   $('#camType').addEventListener('click', () => { closeCamera(); show('home'); renderCol(); $('#searchPanel').scrollIntoView(); $('#qName').focus(); });
   $('#backHome').addEventListener('click', () => { show('home'); renderCol(); });
   $('#wrongCard').addEventListener('click', () => {

@@ -133,3 +133,49 @@ test('mergeCards prefers the source that lists more Cardmarket printings but kee
   assert.equal(m.cm.url, 'https://example.com/cm');
   assert.equal(m.cmv[1].url, 'https://example.com/cm');
 });
+
+// Build a small grayscale "strip": a lit background with text-like dark bars, optionally on a light gradient.
+function fakeStrip(w, h, { gradient = 0, invert = false } = {}) {
+  const g = new Uint8Array(w * h), ink = new Uint8Array(w * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const bg = 190 + (gradient ? (x / w) * gradient : 0);
+    const bar = y > h * 0.35 && y < h * 0.65 && x > 20 && x < w - 20 && (x % 14) < 4; // thin vertical strokes
+    ink[y * w + x] = bar ? 1 : 0;
+    const v = bar ? 40 : bg;
+    g[y * w + x] = invert ? 255 - v : v;
+  }
+  return { g, ink };
+}
+
+test('adaptiveBinarize keeps text black and background white despite uneven light', () => {
+  const w = 200, h = 40, { g, ink } = fakeStrip(w, h, { gradient: 60 });
+  const bw = A.adaptiveBinarize(g, w, h, 21, 0.85);
+  let wrong = 0; for (let i = 0; i < bw.length; i++) if ((bw[i] === 0) !== (ink[i] === 1)) wrong++;
+  assert.ok(wrong / bw.length < 0.02, 'too many wrong pixels: ' + wrong);
+});
+
+test('adaptiveBinarize flips light-on-dark text so the text is still black', () => {
+  const w = 200, h = 40, { g, ink } = fakeStrip(w, h, { invert: true });
+  const bw = A.adaptiveBinarize(g, w, h, 21, 0.85);
+  let wrong = 0; for (let i = 0; i < bw.length; i++) if ((bw[i] === 0) !== (ink[i] === 1)) wrong++;
+  assert.ok(wrong / bw.length < 0.02, 'too many wrong pixels: ' + wrong);
+});
+
+test('sharpness is higher for a crisp image than a blurred one', () => {
+  const w = 120, h = 40, { g } = fakeStrip(w, h);
+  const blur = new Uint8Array(g.length);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    let s = 0, n = 0;
+    for (let dx = -3; dx <= 3; dx++) { const xx = Math.min(w - 1, Math.max(0, x + dx)); s += g[y * w + xx]; n++; }
+    blur[y * w + x] = s / n;
+  }
+  assert.ok(A.sharpness(g, w, h) > A.sharpness(blur, w, h) * 3);
+});
+
+test('tallyVote counts repeats and forgets old reads', () => {
+  const votes = [];
+  assert.equal(A.tallyVote(votes, '4/102', 1000), 1);
+  assert.equal(A.tallyVote(votes, '4/102', 2000), 2);
+  assert.equal(A.tallyVote(votes, '5/102', 2500), 1);
+  assert.equal(A.tallyVote(votes, '4/102', 9000), 1); // earlier reads expired
+});

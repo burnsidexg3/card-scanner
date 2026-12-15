@@ -41,6 +41,7 @@ Allow camera access the first time you scan.
 ## Scanning tips
 - Use good, even light. Tilt the card slightly if there's glare, or turn on the flashlight button (Android Chrome).
 - Fill the guide box with the card. The small number at the bottom (like `199/165`) has to be sharp.
+- Tap **Read now** if the live scan is slow to pick up a card. It tries every reading method on the current picture. Add `?debug` to the address to see what the camera is reading.
 - If a card won't scan, for example a Japanese card, an energy card or a badly worn one, use **Or type it in** on the home screen.
 
 ## Change things
