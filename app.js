@@ -693,7 +693,7 @@ if (typeof document !== 'undefined') {
 
   async function openCamera() {
     show('camera');
-    $('#camPicker').innerHTML = ''; $('#freeze').hidden = true; setGuide('searching'); $('#camType').hidden = false; $('#camShot').hidden = false;
+    $('#camPicker').innerHTML = ''; $('#camera').classList.remove('picking'); $('#freeze').hidden = true; setGuide('searching'); $('#camType').hidden = false; $('#camShot').hidden = false;
     camMode(false); setSteps(0);
     const last = recent[0];
     $('#camLast').hidden = !last; if (last) $('#camLastImg').src = last.thumb || last.image || '';
@@ -1002,6 +1002,7 @@ if (typeof document !== 'undefined') {
     scanning = false; clearTimeout(loopTimer);
     freezeFrame();
     setGuide('found'); $('#camType').hidden = true; $('#camShot').hidden = true;
+    $('#camera').classList.add('picking');   // the bottom button bar would sit on top of the choices and swallow taps
     setSteps(3);
     if (cards.length === 1) {
       camStatus('Found: ' + cards[0].name, `${what} · ${cards[0].setName}`, false);
@@ -1009,7 +1010,9 @@ if (typeof document !== 'undefined') {
     } else {
       camStatus('Which one is yours?', `${cards.length} cards match ${what}`, false);
       renderPicker($('#camPicker'), cards, c => { closeCamera(); showResult(c, undefined, true); });
-      $('#camPicker').innerHTML += '<button type="button" id="camPickNo" class="pickno">None of these — keep scanning</button>';
+      const no = document.createElement('button');   // appended (not re-rendered) so the pictures above don't reload and flicker
+      no.type = 'button'; no.id = 'camPickNo'; no.className = 'pickno'; no.textContent = 'None of these — keep scanning';
+      $('#camPicker').appendChild(no);
     }
   }
 
@@ -1028,7 +1031,7 @@ if (typeof document !== 'undefined') {
     setTimeout(() => $('#fSee').focus({ preventScroll: true }), 50);
   }
   function resumeScan() {
-    foundCard = null; camMode(false); $('#freeze').hidden = true; $('#camPicker').innerHTML = '';
+    foundCard = null; camMode(false); $('#freeze').hidden = true; $('#camPicker').innerHTML = ''; $('#camera').classList.remove('picking');
     $('#camType').hidden = false; $('#camShot').hidden = false;
     setGuide('searching'); setSteps(0); camStatus('Fit the card inside the box', 'Looking for the card number…');
     if (stream) { scanning = true; votes = []; forceRead = false; startedAt = Date.now(); nameTryAt = Date.now(); loop(); }

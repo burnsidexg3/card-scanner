@@ -381,3 +381,9 @@ svg{flex:none}
 #result>.rbody{padding-bottom:24px}
 
 .picker .pickno{grid-column:1/-1;min-height:46px;border:0;border-radius:14px;background:rgba(255,255,255,.14);color:#fff;font-weight:600;font-size:14px;padding:0 14px}
+
+/* Scan bar: only its buttons take taps, and it's hidden entirely while choosing between matches */
+.cambar{pointer-events:none}
+.cambar>*{pointer-events:auto}
+#camera.picking .cambar{display:none}
+#camera.picking .camfloat{bottom:calc(env(safe-area-inset-bottom) + 16px);max-height:none;overflow-y:auto;-webkit-overflow-scrolling:touch}
