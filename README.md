@@ -22,7 +22,7 @@ The camera only works on a secure (https) site. The live site is https://cardsid
 
 ### Cloudflare Pages (what cardside.app uses)
 1. In the Cloudflare dashboard, go to **Workers & Pages → Create → Pages → Connect to Git** and choose this repository.
-2. Leave the framework as **None**, the build command empty and the output directory as `/` (the repo root). Save and deploy. Every push to `main` redeploys.
+2. Leave the framework as **None**, the build command empty and the output directory as `/` (the repo root). Save and deploy. Every push to `main` redeploys automatically (check `/version.txt` on the live site to confirm a deploy).
 3. In the project, open **Custom domains → Set up a custom domain** and add `cardside.app` (and `www.cardside.app` if you want it). If the domain's DNS is on Cloudflare the records are added for you.
 4. `_headers` sets the security headers and makes the service worker re-check on every visit.
 
