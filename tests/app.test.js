@@ -210,3 +210,14 @@ test('fromTcgdex records the language on non-English cards', () => {
   assert.deepEqual(c.refs, [{ src: 'tcgdex', id: 'SV2a-001', lang: 'ja' }]);
   assert.deepEqual(A.fromTcgdex({ id: 'a-1', localId: '1', name: 'T' }).refs, [{ src: 'tcgdex', id: 'a-1' }]);
 });
+
+test('topCards ranks a set by the region price and skips unpriced cards', () => {
+  const c = (name, best, trend) => ({ name, tcg: best ? { variants: [{ key: 'n', name: 'Normal', best }, { key: 'h', name: 'Holofoil', best: best * 2 }] } : null, cm: trend ? { trend } : null });
+  const cards = [c('A', 5, 9), c('B', 50, 1), c('C', 0, 0), c('D', 20, 30)];
+  const us = A.topCards(cards, 'us', 2);
+  assert.deepEqual(us.map(x => x.card.name), ['B', 'D']);
+  assert.equal(us[0].top.price, 100);
+  assert.equal(us[0].top.variantName, 'Holofoil');
+  assert.deepEqual(A.topCards(cards, 'eu', 10).map(x => x.card.name), ['D', 'A', 'B']);
+  assert.equal(A.topCards(cards, 'eu', 10)[0].top.currency, 'EUR');
+});

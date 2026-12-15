@@ -66,6 +66,15 @@
     </form>
     <p id="searchMsg" class="muted"></p>
     <div id="searchResults" class="picker"></div>
+
+    <form id="setForm" class="search setsearch">
+      <div class="field grow"><label for="qSet">Top cards in a set</label><input id="qSet" placeholder="151, Base Set, Obsidian Flames…" autocomplete="off" required></div>
+      <button class="iconsq" type="submit" aria-label="Find top cards in this set">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M20 20l-4.6-4.6"/></svg>
+      </button>
+    </form>
+    <p id="setMsg" class="muted"></p>
+    <div id="setResults" class="picker"></div>
   </section>
 
   <section class="wrap" id="collection">

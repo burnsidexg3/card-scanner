@@ -239,3 +239,15 @@ footer a{color:var(--muted)}
 .field.lang{width:112px;flex:none}
 .field select{height:48px;border-radius:12px;border:1.5px solid var(--line2);background:var(--field);color:var(--ink);padding:0 10px;width:100%;font:inherit;font-size:16px}
 .picker .lang{display:inline-block;font-style:normal;font-size:11px;font-weight:600;padding:0 6px;border-radius:99px;background:var(--line);color:var(--ink);margin-right:4px}
+
+/* Top cards in a set */
+.setsearch{margin-top:22px}
+.setlist{display:grid;gap:8px;margin-top:10px}
+.setlist button,.toplist button{display:flex;align-items:center;gap:12px;width:100%;background:var(--surface);border:1.5px solid var(--line);border-radius:14px;padding:8px 12px;color:var(--ink);text-align:left;font-size:14px}
+.setlist img{width:28px;height:28px;object-fit:contain}
+.setlist small,.toplist small{display:block;opacity:.65;font-size:12px;margin-top:2px}
+.toplist{display:grid;gap:8px;margin-top:10px}
+.toplist img{width:44px;aspect-ratio:63/88;object-fit:cover;border-radius:4px;background:var(--line)}
+.toplist .rank{width:22px;text-align:center;font-size:15px}
+.toplist .tn{flex:1;min-width:0}
+.toplist .tv{font-weight:700;white-space:nowrap}

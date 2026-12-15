@@ -353,8 +353,24 @@ function narrowBySetName(cards, text) {
   return hit.filter(c => String(c.setName).length === longest);
 }
 
+// The price a card is ranked by for a region: best TCGplayer printing (US) or Cardmarket trend (EU).
+function topPrice(c, region) {
+  if (!c) return null;
+  if (region === 'eu') {
+    const v = cmList(c).map(x => ({ price: x.trend || x.avg || 0, name: x.name })).sort((a, b) => b.price - a.price)[0];
+    return v && v.price ? { price: v.price, currency: 'EUR', variantName: v.name || '' } : null;
+  }
+  const v = hasTcg(c) ? c.tcg.variants.filter(x => x.best).sort((a, b) => b.best - a.best)[0] : null;
+  return v ? { price: v.best, currency: 'USD', variantName: v.name || '' } : null;
+}
+// The n most valuable cards in a list, most valuable first. Cards with no price are left out.
+function topCards(cards, region, n = 10) {
+  return (cards || []).map(c => ({ card: c, top: topPrice(c, region) })).filter(x => x.top)
+    .sort((a, b) => b.top.price - a.top.price).slice(0, n);
+}
+
 if (typeof module !== 'undefined') {
-  module.exports = { cleanDigits, parseNumber, numberVariants, bareNumber, nameWords, variantName, fromTcgdex, fromPtcg,
+  module.exports = { topPrice, topCards, cleanDigits, parseNumber, numberVariants, bareNumber, nameWords, variantName, fromTcgdex, fromPtcg,
     mergeCards, matchNumber, matchName, ptcgQuery, cardKey, regionFromLangs, cmList, condValue, unitValue, qtyOf, condOf, toCsv,
     parseSetCodes, narrowBySet, adaptiveBinarize, sharpness, tallyVote, parseSlabLabel, narrowBySetName };
 }
@@ -416,6 +432,49 @@ if (typeof document !== 'undefined') {
     const r = await getJSON(url, 15000);
     sourceErrors.ptcg = null;
     return ((r && r.data) || []).map(fromPtcg);
+  }
+
+  // Sets matching a name, newest first. The full set list is small, so it's fetched once, kept for a day and filtered here
+  // (pokemontcg.io's server-side name search is unreliable).
+  // pokemontcg.io fails at random with 500/502, so these calls try a few times.
+  async function getRetry(url, ms) {
+    let err;
+    for (let i = 0; i < 4; i++) {
+      try { return await getJSON(url, ms); } catch (e) { err = e; await new Promise(r => setTimeout(r, 1200 * (i + 1))); }
+    }
+    throw err;
+  }
+  let allSetsP = null;
+  function allSets() {
+    if (!allSetsP) {
+      allSetsP = (async () => {
+        try { const c = JSON.parse(localStorage.getItem('ptcg-sets') || 'null'); if (c && Date.now() - c.t < 864e5 && c.v.length) return c.v; } catch (e) {}
+        const r = await getRetry(`${PTCG}/sets?orderBy=-releaseDate&pageSize=250&select=id,name,series,releaseDate,images`, 20000);
+        const v = (r && r.data) || [];
+        try { localStorage.setItem('ptcg-sets', JSON.stringify({ t: Date.now(), v })); } catch (e) {}
+        return v;
+      })().catch(e => { allSetsP = null; throw e; });
+    }
+    return allSetsP;
+  }
+  async function setSearch(text) {
+    const words = String(text).toLowerCase().replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter(Boolean);
+    if (!words.length) return [];
+    const sets = await allSets();
+    return sets.filter(st => { const h = (st.name + ' ' + (st.series || '')).toLowerCase(); return words.every(w => h.includes(w)); })
+      .sort((x, y) => (y.releaseDate || '').localeCompare(x.releaseDate || '')).slice(0, 20);
+  }
+  // Every card in a set, with prices.
+  async function setCards(setId) {
+    const out = [];
+    for (let page = 1; page <= 3; page++) {
+      const q = encodeURIComponent('set.id:' + setId);
+      const r = await getRetry(`${PTCG}/cards?q=${q}&page=${page}&pageSize=250&select=id,name,number,rarity,artist,set,images,tcgplayer,cardmarket`, 30000);
+      const d = (r && r.data) || [];
+      out.push(...d.map(fromPtcg));
+      if (d.length < 250) break;
+    }
+    return out;
   }
 
   async function tcgdexSearch(ni, words, lang = 'en') {
@@ -1175,6 +1234,46 @@ if (typeof document !== 'undefined') {
     } catch (err) { msg.textContent = 'Couldn’t reach the price services. Check your internet connection.'; }
   });
 
+  /* ---------- Top cards in a set ---------- */
+  let topSet = null;   // { name, cards } of the set last opened, so the region toggle can re-rank it
+  function renderTop() {
+    const out = $('#setResults'); if (!topSet) return;
+    const top = topCards(topSet.cards, REGION, 10);
+    if (!top.length) { out.innerHTML = ''; $('#setMsg').textContent = `No ${REGION === 'eu' ? 'Cardmarket' : 'TCGplayer'} prices listed for ${topSet.name}.`; return; }
+    $('#setMsg').textContent = `Top ${top.length} most valuable in ${topSet.name} (${REGION === 'eu' ? 'Cardmarket €' : 'TCGplayer $'}). Tap a card for details.`;
+    out.className = 'toplist';
+    out.innerHTML = top.map((x, i) => `<button type="button" data-i="${i}"><b class="rank">${i + 1}</b>
+      <img src="${esc(x.card.thumb || '')}" alt="" loading="lazy">
+      <span class="tn">${esc(x.card.name)}<small>#${esc(x.card.number)}${x.card.rarity ? ' · ' + esc(x.card.rarity) : ''}${x.top.variantName ? ' · ' + esc(x.top.variantName) : ''}</small></span>
+      <span class="tv">${esc(money(x.top.price, x.top.currency))}</span></button>`).join('');
+    out.onclick = e => { const b = e.target.closest('button[data-i]'); if (b) showResult(top[+b.dataset.i].card); };
+  }
+  $('#setForm').addEventListener('submit', async e => {
+    e.preventDefault();
+    const text = $('#qSet').value.trim(), msg = $('#setMsg'), out = $('#setResults');
+    if (!text) return;
+    topSet = null; out.className = 'picker'; out.innerHTML = '';
+    msg.innerHTML = '<span class="spin" aria-hidden="true"></span> Looking for sets…';
+    try {
+      const sets = await setSearch(text);
+      if (!sets.length) { msg.textContent = 'No sets found. Try part of the name, like “151” or “base”.'; return; }
+      const open = async st => {
+        out.innerHTML = '';
+        msg.innerHTML = `<span class="spin" aria-hidden="true"></span> Loading ${esc(st.name)} — big sets can take a few seconds…`;
+        try {
+          const cards = await setCards(st.id);
+          if (!cards.length) { msg.textContent = 'That set has no cards listed.'; return; }
+          topSet = { name: st.name, cards }; renderTop();
+        } catch (err) { msg.textContent = 'Couldn’t load that set (the price service may be busy). Try again in a moment.'; }
+      };
+      if (sets.length === 1) return open(sets[0]);
+      msg.textContent = `${sets.length} sets — tap yours.`;
+      out.className = 'setlist';
+      out.innerHTML = sets.map((st, i) => `<button type="button" data-i="${i}"><img src="${esc((st.images && st.images.symbol) || '')}" alt=""><span>${esc(st.name)}<small>${esc(st.series || '')}${st.releaseDate ? ' · ' + esc(st.releaseDate.slice(0, 4)) : ''}</small></span></button>`).join('');
+      out.onclick = ev => { const b = ev.target.closest('button[data-i]'); if (b) open(sets[+b.dataset.i]); };
+    } catch (err) { msg.textContent = 'Couldn’t reach the price service. Check your connection and try again.'; }
+  });
+
   /* ---------- Region ---------- */
   const RKEY = 'card-scanner-region';
   try { const r = localStorage.getItem(RKEY); if (r === 'us' || r === 'eu') REGION = r; } catch (e) {}
@@ -1185,7 +1284,7 @@ if (typeof document !== 'undefined') {
     const b = e.target.closest('button[data-r]'); if (!b || b.dataset.r === REGION) return;
     REGION = b.dataset.r;
     try { localStorage.setItem(RKEY, REGION); } catch (err) {}
-    paintRegion(); renderCol();
+    paintRegion(); renderCol(); renderTop();
     if (!$('#result').hidden && current && $('#rSpin').hidden) { currentVariant = defaultVariant(current); renderResult(); }
     if (col.some(x => (x.currency === 'EUR') !== (REGION === 'eu')))
       $('#colMsg').textContent = 'Tap “Update all prices” to re-price your saved cards for this region.';
