@@ -79,21 +79,23 @@ async function tcgdexCards(st) {
       const st = todo[next++];
       try {
         let cards = await setCards(st.id);
+        const ptcgAll = cards;
         if (!A.topCards(cards, 'us', 1).length && !A.topCards(cards, 'eu', 1).length) {
           const alt = await tcgdexCards(st).catch(() => []);
           if (A.topCards(alt, 'us', 1).length || A.topCards(alt, 'eu', 1).length) { cards = alt; console.log('  prices for', st.id, 'came from TCGdex'); }
         }
         const us = A.topCards(cards, 'us', KEEP), eu = A.topCards(cards, 'eu', KEEP);
-        for (const x of [...us, ...eu]) {
-          const c = x.card;
-          if (c.image || c.thumb) continue;
-          const num = String(c.number || '').replace(/^0+(?=\d)/, '');
-          if (!num) continue;
-          // Scrydex (what pokemontcg.io's own API points to) first, then pokemontcg.io's image host.
-          const tries = [[`https://images.scrydex.com/pokemon/${st.id}-${num}/small`, `https://images.scrydex.com/pokemon/${st.id}-${num}/large`],
-                         [`https://images.pokemontcg.io/${st.id}/${num}.png`, `https://images.pokemontcg.io/${st.id}/${num}_hires.png`]];
-          for (const [thumb, image] of tries) {
-            try { const r = await fetch(thumb, { method: 'HEAD' }); if (r.ok) { c.thumb = thumb; c.image = image; break; } } catch (e) {}
+        // Borrow art by card name from pokemontcg.io's list for the same set. Numbers can't be used: the two sources number some sets differently.
+        if (cards !== ptcgAll) {
+          const pool = new Map();
+          for (const p of ptcgAll) { const k = norm(p.name); if (p.image || p.thumb) { if (!pool.has(k)) pool.set(k, []); pool.get(k).push(p); } }
+          const used = new Set();
+          for (const x of [...us, ...eu]) {
+            const c = x.card;
+            if (c.image || c.thumb) continue;
+            const list = pool.get(norm(c.name)) || [];
+            const p = list.find(q => !used.has(q) || list.length === 1);
+            if (p) { c.image = p.image; c.thumb = p.thumb; used.add(p); }
           }
         }
         const keep = [], idx = new Map();
