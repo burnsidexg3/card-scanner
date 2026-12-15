@@ -131,6 +131,17 @@ const cardKey = c => `${String(c.name).toLowerCase().replace(/[^a-z0-9]/g, '')}|
 const hasTcg = c => !!(c && c.tcg && c.tcg.variants.length);
 const hasCm = c => !!(c && c.cm && (c.cm.trend || c.cm.avg));
 
+// Only show prices for the user's own region: Europe -> Cardmarket (EUR), everywhere else -> TCGplayer (USD).
+const EU_REGIONS = new Set(('AT BE BG HR CY CZ DK EE FI FR DE GR HU IE IT LV LT LU MT NL PL PT RO SK SI ES SE GB UK CH NO IS LI').split(' '));
+function userRegion() {
+  try {
+    const langs = (typeof navigator !== 'undefined' && (navigator.languages || [navigator.language])) || [];
+    for (const l of langs) { const m = /[-_]([A-Za-z]{2})/.exec(l || ''); if (m) return EU_REGIONS.has(m[1].toUpperCase()) ? 'eu' : 'us'; }
+  } catch (e) { /* default below */ }
+  return 'us';
+}
+const REGION = userRegion();
+
 // Combine cards from both sources; the same printing keeps whichever source has prices.
 function mergeCards(list) {
   const out = new Map();
@@ -525,11 +536,12 @@ if (typeof document !== 'undefined') {
       ['eBay sold listings', `https://www.ebay.com/sch/i.html?_nkw=${qs}&LH_Sold=1&LH_Complete=1`],
       ['PriceCharting', `https://www.pricecharting.com/search-products?type=prices&q=${encodeURIComponent(c.name + ' ' + (c.number || ''))}`],
       ['Cardmarket', (c.cm && c.cm.url) || `https://www.cardmarket.com/en/Pokemon/Products/Search?searchString=${encodeURIComponent(c.name)}`]
-    ].map(([n, u]) => `<a href="${esc(u)}" target="_blank" rel="noopener">${n} ↗</a>`).join('');
+    ].filter(([n]) => !(REGION === 'us' && n === 'Cardmarket') && !(REGION === 'eu' && n === 'TCGplayer'))
+      .map(([n, u]) => `<a href="${esc(u)}" target="_blank" rel="noopener">${n} ↗</a>`).join('');
   }
 
   function renderResult() {
-    const c = current, vars = hasTcg(c) ? c.tcg.variants : [], cm = c.cm;
+    const c = current, vars = REGION === 'us' && hasTcg(c) ? c.tcg.variants : [], cm = REGION === 'eu' ? c.cm : null;
     $('#rName').textContent = c.name;
     $('#rMeta').textContent = [c.setName, c.number && `#${c.number}${c.total ? '/' + c.total : ''}`, c.rarity, c.artist && 'Illus. ' + c.artist].filter(Boolean).join(' · ');
     if (c.image) $('#rImg').src = c.image;
@@ -539,12 +551,12 @@ if (typeof document !== 'undefined') {
       $('#rValLabel').textContent = `TCGplayer ${v.market ? 'market price' : 'listing price'} · ${v.name}`;
       $('#rVal').textContent = money(v.best);
       $('#rRange').textContent = v.low && v.high ? `Listings from ${money(v.low)} to ${money(v.high)}` : '';
-    } else if (hasCm(c)) {
+    } else if (cm && hasCm(c)) {
       $('#rValLabel').textContent = 'Cardmarket price trend (Europe)';
       $('#rVal').textContent = money(cm.trend || cm.avg, 'EUR');
       $('#rRange').textContent = '';
     } else {
-      $('#rValLabel').textContent = 'No price listed for this card yet';
+      $('#rValLabel').textContent = `No ${REGION === 'eu' ? 'Cardmarket' : 'TCGplayer'} price listed for this card yet`;
       $('#rVal').textContent = '—';
       $('#rRange').textContent = 'Use the links below to check recent sales.';
     }
@@ -568,8 +580,8 @@ if (typeof document !== 'undefined') {
       }
     }
     $('#rTable').innerHTML = rows.join('') || '<tr><td class="muted">No prices listed for this card yet.</td><td></td></tr>';
-    const upd = [c.tcg && c.tcg.updated && 'TCGplayer ' + String(c.tcg.updated).slice(0, 10).replace(/\//g, '-'),
-      c.cm && c.cm.updated && 'Cardmarket ' + String(c.cm.updated).slice(0, 10).replace(/\//g, '-')].filter(Boolean);
+    const upd = [REGION === 'us' && c.tcg && c.tcg.updated && 'TCGplayer ' + String(c.tcg.updated).slice(0, 10).replace(/\//g, '-'),
+      REGION === 'eu' && c.cm && c.cm.updated && 'Cardmarket ' + String(c.cm.updated).slice(0, 10).replace(/\//g, '-')].filter(Boolean);
     $('#rUpdated').textContent = upd.length ? 'Last updated: ' + upd.join(' · ') : '';
     renderLinks(c);
   }
@@ -588,10 +600,10 @@ if (typeof document !== 'undefined') {
   const saveCol = () => { try { localStorage.setItem(KEY, JSON.stringify(col)); } catch (e) { toast('Couldn’t save — storage is full or blocked.'); } };
 
   function priceFor(card, variantKey) {
-    const vars = hasTcg(card) ? card.tcg.variants : [];
+    const vars = REGION === 'us' && hasTcg(card) ? card.tcg.variants : [];
     const v = vars.find(x => x.key === variantKey) || vars[0];
     if (v) return { price: v.best, currency: 'USD', variant: v.key, variantName: v.name };
-    if (hasCm(card)) return { price: card.cm.trend || card.cm.avg, currency: 'EUR', variant: null, variantName: '' };
+    if (REGION === 'eu' && hasCm(card)) return { price: card.cm.trend || card.cm.avg, currency: 'EUR', variant: null, variantName: '' };
     return { price: null, currency: 'USD', variant: null, variantName: '' };
   }
 
