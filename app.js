@@ -457,13 +457,6 @@ if (typeof document !== 'undefined') {
     }
     return allSetsP;
   }
-  async function setSearch(text) {
-    const words = String(text).toLowerCase().replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter(Boolean);
-    if (!words.length) return [];
-    const sets = await allSets();
-    return sets.filter(st => { const h = (st.name + ' ' + (st.series || '')).toLowerCase(); return words.every(w => h.includes(w)); })
-      .sort((x, y) => (y.releaseDate || '').localeCompare(x.releaseDate || '')).slice(0, 20);
-  }
   // Every card in a set, with prices.
   async function setCards(setId) {
     const out = [];
@@ -1248,31 +1241,45 @@ if (typeof document !== 'undefined') {
       <span class="tv">${esc(money(x.top.price, x.top.currency))}</span></button>`).join('');
     out.onclick = e => { const b = e.target.closest('button[data-i]'); if (b) showResult(top[+b.dataset.i].card); };
   }
-  $('#setForm').addEventListener('submit', async e => {
-    e.preventDefault();
-    const text = $('#qSet').value.trim(), msg = $('#setMsg'), out = $('#setResults');
-    if (!text) return;
-    topSet = null; out.className = 'picker'; out.innerHTML = '';
-    msg.innerHTML = '<span class="spin" aria-hidden="true"></span> Looking for sets…';
+  const setOptions = [];   // sets shown in the drop-down, in the same order
+  async function fillSets() {
+    const sel = $('#qSet'), msg = $('#setMsg');
+    if (setOptions.length) return;
     try {
-      const sets = await setSearch(text);
-      if (!sets.length) { msg.textContent = 'No sets found. Try part of the name, like “151” or “base”.'; return; }
-      const open = async st => {
-        out.innerHTML = '';
-        msg.innerHTML = `<span class="spin" aria-hidden="true"></span> Loading ${esc(st.name)} — big sets can take a few seconds…`;
-        try {
-          const cards = await setCards(st.id);
-          if (!cards.length) { msg.textContent = 'That set has no cards listed.'; return; }
-          topSet = { name: st.name, cards }; renderTop();
-        } catch (err) { msg.textContent = 'Couldn’t load that set (the price service may be busy). Try again in a moment.'; }
-      };
-      if (sets.length === 1) return open(sets[0]);
-      msg.textContent = `${sets.length} sets — tap yours.`;
-      out.className = 'setlist';
-      out.innerHTML = sets.map((st, i) => `<button type="button" data-i="${i}"><img src="${esc((st.images && st.images.symbol) || '')}" alt=""><span>${esc(st.name)}<small>${esc(st.series || '')}${st.releaseDate ? ' · ' + esc(st.releaseDate.slice(0, 4)) : ''}</small></span></button>`).join('');
-      out.onclick = ev => { const b = ev.target.closest('button[data-i]'); if (b) open(sets[+b.dataset.i]); };
-    } catch (err) { msg.textContent = 'Couldn’t reach the price service. Check your connection and try again.'; }
+      const sets = (await allSets()).slice().sort((x, y) => (y.releaseDate || '').localeCompare(x.releaseDate || ''));
+      if (!sets.length) throw new Error('empty');
+      setOptions.push(...sets);
+      const bySeries = new Map();
+      sets.forEach((st, i) => { const k = st.series || 'Other'; if (!bySeries.has(k)) bySeries.set(k, []); bySeries.get(k).push([st, i]); });
+      sel.innerHTML = '<option value="">Choose a set…</option>' + [...bySeries].map(([k, list]) =>
+        `<optgroup label="${esc(k)}">${list.map(([st, i]) => `<option value="${i}">${esc(st.name)}${st.releaseDate ? ' (' + esc(st.releaseDate.slice(0, 4)) + ')' : ''}</option>`).join('')}</optgroup>`).join('');
+      sel.disabled = false;
+      if (/loading|couldn/i.test(msg.textContent)) msg.textContent = '';
+    } catch (err) {
+      sel.innerHTML = '<option value="">Couldn’t load sets — tap to retry</option>'; sel.disabled = false;
+      sel.dataset.retry = '1';
+    }
+  }
+  let setToken = 0;
+  async function openSet(st) {
+    const msg = $('#setMsg'), out = $('#setResults'), mine = ++setToken;
+    topSet = null; out.className = 'picker'; out.innerHTML = '';
+    msg.innerHTML = `<span class="spin" aria-hidden="true"></span> Loading ${esc(st.name)} — big sets can take a few seconds…`;
+    try {
+      const cards = await setCards(st.id);
+      if (mine !== setToken) return;
+      if (!cards.length) { msg.textContent = 'That set has no cards listed.'; return; }
+      topSet = { name: st.name, cards }; renderTop();
+    } catch (err) { if (mine === setToken) msg.textContent = 'Couldn’t load that set (the price service may be busy). Pick it again in a moment.'; }
+  }
+  $('#qSet').addEventListener('change', () => {
+    const v = $('#qSet').value;
+    if (v === '') { setToken++; topSet = null; $('#setResults').innerHTML = ''; $('#setMsg').textContent = ''; return; }
+    if (setOptions[+v]) openSet(setOptions[+v]);
   });
+  // Load the list when the page has settled, and again on tap if that failed.
+  $('#qSet').addEventListener('pointerdown', () => { if (!setOptions.length) { $('#qSet').dataset.retry = ''; fillSets(); } });
+  window.addEventListener('load', () => setTimeout(fillSets, 2000));
 
   /* ---------- Region ---------- */
   const RKEY = 'card-scanner-region';
