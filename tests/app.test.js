@@ -221,3 +221,12 @@ test('topCards ranks a set by the region price and skips unpriced cards', () => 
   assert.deepEqual(A.topCards(cards, 'eu', 10).map(x => x.card.name), ['D', 'A', 'B']);
   assert.equal(A.topCards(cards, 'eu', 10)[0].top.currency, 'EUR');
 });
+
+test('splitQuery separates a card name from its number', () => {
+  assert.deepEqual(A.splitQuery('Pikachu 58/102'), { name: 'Pikachu', ni: { num: '58', total: '102' } });
+  assert.deepEqual(A.splitQuery('Charizard #4'), { name: 'Charizard', ni: { num: '4', total: null } });
+  assert.deepEqual(A.splitQuery('SWSH123'), { name: '', ni: { num: 'SWSH123', total: null } });
+  assert.deepEqual(A.splitQuery('TG12/TG30 Pikachu'), { name: 'Pikachu', ni: { num: 'TG12', total: 'TG30' } });
+  assert.deepEqual(A.splitQuery('Pikachu V 43/185'), { name: 'Pikachu V', ni: { num: '43', total: '185' } });
+  assert.deepEqual(A.splitQuery('Mr. Mime'), { name: 'Mr. Mime', ni: null });
+});

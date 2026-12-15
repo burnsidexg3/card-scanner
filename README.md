@@ -12,7 +12,9 @@ Scan a Pokémon card with your phone's camera and see its current market price.
 - Your collection is saved in your phone's browser. Set each card's condition and quantity (value is an estimate: Near Mint price × a condition factor × quantity), download it as a **CSV** for a spreadsheet, and use **Copy backup** now and then to keep a copy.
 - After the first visit the app opens offline (prices still need a connection).
 - You can add it to your home screen, and it opens like an app.
-- Night mode follows your phone's light/dark setting. Tap the moon (or sun) button at the top to choose one yourself; it's remembered.
+- Four tabs — Home, Explore, Collection and Settings — with the scan button in the middle of the tab bar.
+- Dark by default; choose Light or Auto (follow the phone) in Settings.
+- Home shows your collection value and how it changed since your last price update (tap refresh in Collection), your most valuable card and recent scans.
 
 There's no server, no account and no API key. It's a plain static website.
 

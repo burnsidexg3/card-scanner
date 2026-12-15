@@ -35,6 +35,21 @@ function parseNumber(text) {
   return null;
 }
 
+// Split one search box into a card name and a collector number: "Pikachu 58/102", "charizard 4", "SWSH123", "TG12/TG30 Pikachu".
+function splitQuery(text) {
+  const raw = String(text || '').trim();
+  let ni = null, name = raw;
+  const slash = raw.match(/(?:^|\s)((?:[A-Za-z]{1,3})?\d{1,3}[A-Za-z]?\s*\/\s*[A-Za-z]{0,3}\d{2,3})(?![0-9])/);
+  const promo = raw.match(/(?:^|\s)((SWSH|SVP|SV|SM|XY|BW|DP|HGSS)\s?(\d{2,3}))(?![0-9])/i);
+  if (slash) { ni = parseNumber(slash[1]); if (ni) name = raw.replace(slash[1], ' '); }
+  if (!ni && promo) { ni = { num: promo[2].toUpperCase() + promo[3], total: null }; name = raw.replace(promo[1], ' '); }
+  if (!ni) {
+    const m = raw.match(/(?:^|\s)#?(\d{1,3})\s*$/);
+    if (m && raw.slice(0, m.index).trim()) { ni = { num: m[1], total: null }; name = raw.slice(0, m.index); }
+  }
+  return { name: name.replace(/#/g, ' ').replace(/\s+/g, ' ').trim(), ni };
+}
+
 // Possible ways a printed number is stored ("004" vs "4", "TG12" vs "TG012").
 function numberVariants(num) {
   const n = String(num).toUpperCase();
@@ -370,7 +385,7 @@ function topCards(cards, region, n = 10) {
 }
 
 if (typeof module !== 'undefined') {
-  module.exports = { topPrice, topCards, cleanDigits, parseNumber, numberVariants, bareNumber, nameWords, variantName, fromTcgdex, fromPtcg,
+  module.exports = { splitQuery,  topPrice, topCards, cleanDigits, parseNumber, numberVariants, bareNumber, nameWords, variantName, fromTcgdex, fromPtcg,
     mergeCards, matchNumber, matchName, ptcgQuery, cardKey, regionFromLangs, cmList, condValue, unitValue, qtyOf, condOf, toCsv,
     parseSetCodes, narrowBySet, adaptiveBinarize, sharpness, tallyVote, parseSlabLabel, narrowBySetName };
 }
@@ -382,16 +397,30 @@ if (typeof document !== 'undefined') {
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const money = (n, cur = 'USD') => num(n) != null ? n.toLocaleString(undefined, { style: 'currency', currency: cur }) : '—';
   const wait = ms => new Promise(r => setTimeout(r, ms));
+  const moneyZ = (n, cur = 'USD') => (num(n) || 0).toLocaleString(undefined, { style: 'currency', currency: cur });
   const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 
   function toast(t, ms = 2600) {
     const el = $('#toast'); el.textContent = t; el.hidden = false;
     clearTimeout(toast.t); toast.t = setTimeout(() => { el.hidden = true; }, ms);
   }
+  const TABS = ['home', 'explore', 'collection', 'settings'];
+  let lastTab = 'home';
   function show(view) {
-    for (const v of ['home', 'camera', 'result']) $('#' + v).hidden = v !== view;
+    for (const v of [...TABS, 'camera', 'result']) $('#' + v).hidden = v !== view;
+    const isTab = TABS.includes(view);
+    $('#tabs').hidden = !isTab;
+    if (isTab) {
+      lastTab = view;
+      document.querySelectorAll('#tabs [data-tab]').forEach(b => {
+        if (b.dataset.tab === view) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
+      });
+      if (view === 'home') renderHome();
+      if (view === 'collection') renderCol();
+    }
     window.scrollTo(0, 0);
   }
+  const shortDate = d => { const t = d ? new Date(String(d).slice(0, 10) + 'T12:00:00') : null; return t && !isNaN(t) ? t.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : ''; };
 
   /* ---------- Network ---------- */
   const cache = new Map();
@@ -600,9 +629,9 @@ if (typeof document !== 'undefined') {
     });
   }
   function camMode(found) {
-    $('#camSheet').hidden = !!found; $('#foundSheet').hidden = !found;
-    $('#camTitle').textContent = found ? 'Card found' : 'Scan a card';
+    $('#camPill').hidden = !!found; $('#matchPill').hidden = !found;
   }
+  const scanLang = () => $('#scanLang').value || undefined;
   function camStatus(t, sub, spin = true) {
     $('#camStatus').textContent = t;
     if (sub !== undefined) $('#camRead').textContent = sub;
@@ -613,6 +642,8 @@ if (typeof document !== 'undefined') {
     show('camera');
     $('#camPicker').innerHTML = ''; $('#freeze').hidden = true; setGuide('searching'); $('#camType').hidden = false; $('#camShot').hidden = false;
     camMode(false); setSteps(0);
+    const last = recent[0];
+    $('#camLast').hidden = !last; if (last) $('#camLastImg').src = last.thumb || last.image || '';
     camStatus('Starting camera…', '');
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       camStatus('This browser can’t use the camera here.', 'Open the site over https in Safari or Chrome.', false);
@@ -750,7 +781,7 @@ if (typeof document !== 'undefined') {
   function dbg(canvas, text) {
     if (!DEBUG) return;
     let box = $('#dbg');
-    if (!box) { box = document.createElement('div'); box.id = 'dbg'; box.style.cssText = 'margin-top:8px;font:12px monospace;text-align:left'; $('.camsheet').appendChild(box); }
+    if (!box) { box = document.createElement('div'); box.id = 'dbg'; box.style.cssText = 'margin-top:8px;font:12px monospace;text-align:left'; $('.camfloat').appendChild(box); }
     canvas.style.cssText = 'width:100%;background:#fff';
     box.innerHTML = ''; box.appendChild(canvas); box.appendChild(document.createTextNode(text.replace(/\s+/g, ' ').trim()));
   }
@@ -850,7 +881,7 @@ if (typeof document !== 'undefined') {
     let cards, words = [];
     try {
       if (!ni.total) { words = await readName(r); if (!words.length) { camStatus('Reading the card…', `#${label} — reading the name`); tried.delete(label); return; } }
-      cards = narrowBySet(await lookup(ni, words), ni.setCodes);
+      cards = narrowBySet(await lookup(ni, words, scanLang()), ni.setCodes);
       if (cards.length > 1 && !words.length) { words = await readName(r); cards = matchName(cards, words); }
     } catch (e) {
       camStatus('Can’t reach the price services', 'Check your internet connection', false);
@@ -874,7 +905,7 @@ if (typeof document !== 'undefined') {
     camStatus('Checking prices…', what);
     let cards;
     try {
-      cards = narrowBySetName(await lookup(slab.num ? { num: slab.num, total: slab.total || null } : null, slab.words), slab.text);
+      cards = narrowBySetName(await lookup(slab.num ? { num: slab.num, total: slab.total || null } : null, slab.words, scanLang()), slab.text);
     } catch (e) {
       camStatus('Can’t reach the price services', 'Check your internet connection', false);
       return;
@@ -940,9 +971,9 @@ if (typeof document !== 'undefined') {
   let current = null, currentVariant = null, rCond = 'NM', rQty = 1, rBest = null, rCur = 'USD';
   function paintYours() {
     document.querySelectorAll('#rCond button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.c === rCond)));
-    $('#rQty').textContent = '×' + rQty;
-    $('#rYoursCond').textContent = rCond;
-    $('#rYoursQty').textContent = rQty > 1 ? ' ×' + rQty : '';
+    $('#rQty').textContent = String(rQty);
+    $('#rYoursCond').textContent = COND_NAMES[rCond];
+    $('#rYoursQty').textContent = String(rQty);
     $('#rYoursRow').hidden = rBest == null;
     if (rBest != null) $('#rYours').textContent = '≈ ' + money(rBest * COND[rCond] * rQty, rCur);
     $('#rCondHelp').textContent = COND_NAMES[rCond] + (COND[rCond] < 1 ? ` — about ${Math.round(COND[rCond] * 100)}% of the near-mint price` : ' — full market price');
@@ -950,7 +981,7 @@ if (typeof document !== 'undefined') {
 
   function resultLoading(on, msg) {
     $('#rSpin').hidden = !on;
-    if (on) { $('#rVal').textContent = ''; $('#rValLabel').textContent = msg || 'Checking prices…'; $('#rRange').textContent = ''; }
+    if (on) { $('#rVal').textContent = ''; $('#rValLabel').textContent = msg || 'Checking prices…'; $('#rRange').textContent = ''; $('#rBarWrap').hidden = true; }
   }
 
   let showTok = 0;
@@ -961,8 +992,8 @@ if (typeof document !== 'undefined') {
     const tok = ++showTok;
     current = card; currentVariant = preferVariant || null;
     rCond = 'NM'; rQty = 1; rBest = null; paintYours();
-    $('#saveMsg').textContent = ''; $('#rTable').innerHTML = ''; $('#rVariants').innerHTML = ''; $('#rLinks').innerHTML = ''; $('#rUpdated').textContent = '';
-    $('#rName').textContent = card.name || ''; $('#rMeta').textContent = card.setName || '';
+    $('#saveMsg').textContent = ''; $('#saveLabel').textContent = 'Add to collection'; $('#rTable').innerHTML = ''; $('#rVariants').innerHTML = ''; $('#rLinks').innerHTML = ''; $('#rUpdated').textContent = '';
+    $('#rName').textContent = card.name || ''; paintChips(card);
     $('#rImg').src = card.image || card.thumb || ''; $('#rImg').alt = card.name || '';
     resultLoading(true);
     const base = card.partial ? null : card;
@@ -974,7 +1005,7 @@ if (typeof document !== 'undefined') {
       if (!hasRegionPrice(merged)) return;
       current = keep(merged); resultLoading(false);
       if (!currentVariant) currentVariant = defaultVariant(current);
-      renderResult();
+      renderResult(); recordRecent(current);
     };
     try {
       let full = base;
@@ -1001,7 +1032,13 @@ if (typeof document !== 'undefined') {
     }
     resultLoading(false);
     if (!currentVariant) currentVariant = defaultVariant(current);
-    renderResult();
+    renderResult(); recordRecent(current);
+  }
+
+  function paintChips(c) {
+    const parts = [c.graded && { t: c.graded, g: 1 }, c.setName, c.number && `${c.number}${c.total ? '/' + c.total : ''}`, c.rarity,
+      c.lang && c.lang !== 'en' ? (LANG_NAMES[c.lang] || c.lang) : (c.setName ? 'English' : '')].filter(Boolean);
+    $('#rChips').innerHTML = parts.map(x => typeof x === 'object' ? `<span class="graded">${esc(x.t)}</span>` : `<span>${esc(x)}</span>`).join('');
   }
 
   function defaultVariant(c) {
@@ -1018,7 +1055,7 @@ if (typeof document !== 'undefined') {
       ['PriceCharting', `https://www.pricecharting.com/search-products?type=prices&q=${encodeURIComponent(c.name + ' ' + (c.number || ''))}`],
       ['Cardmarket', (c.cm && c.cm.url) || `https://www.cardmarket.com/en/Pokemon/Products/Search?searchString=${encodeURIComponent(c.name)}`]
     ].filter(([n]) => !(REGION === 'us' && n === 'Cardmarket') && !(REGION === 'eu' && n === 'TCGplayer'))
-      .map(([n, u]) => `<a href="${esc(u)}" target="_blank" rel="noopener">${n} ↗</a>`).join('');
+      .map(([n, u]) => `<a href="${esc(u)}" target="_blank" rel="noopener">${n.replace(' listings', '')} ↗</a>`).join('');
   }
 
   function renderResult() {
@@ -1027,7 +1064,7 @@ if (typeof document !== 'undefined') {
     const cms = eu ? cmList(c).filter(x => x.trend || x.avg) : [];
     const opts = eu ? cms : vars; // printings the user can switch between
     $('#rName').textContent = c.name;
-    $('#rMeta').textContent = [c.lang && c.lang !== 'en' && (LANG_NAMES[c.lang] || c.lang), c.setName, c.number && `#${c.number}${c.total ? '/' + c.total : ''}`, c.rarity, c.artist && 'Illus. ' + c.artist].filter(Boolean).join(' · ');
+    paintChips(c);
     if (c.image) $('#rImg').src = c.image;
 
     const v = opts.find(x => x.key === currentVariant) || opts[0];
@@ -1035,16 +1072,18 @@ if (typeof document !== 'undefined') {
     if (v && !eu) {
       $('#rValLabel').textContent = `TCGplayer ${v.market ? 'market price' : 'listing price'} · ${v.name}`;
       $('#rVal').textContent = money(v.best);
-      $('#rRange').textContent = v.low && v.high ? `Listings from ${money(v.low)} to ${money(v.high)}` : '';
+      paintRange(v.low, v.mid, v.high, v.best, 'USD');
     } else if (v) {
+      $('#rBarWrap').hidden = true;
       $('#rValLabel').textContent = 'Cardmarket price trend (Europe)' + (v.name ? ' · ' + v.name : '');
       $('#rVal').textContent = money(v.trend || v.avg, 'EUR');
       $('#rRange').textContent = v.low ? `Lowest listing ${money(v.low, 'EUR')}` : '';
     } else {
+      $('#rBarWrap').hidden = true;
       $('#rValLabel').textContent = `No ${eu ? 'Cardmarket' : 'TCGplayer'} price listed for this card yet`;
       $('#rVal').textContent = '—';
       $('#rRange').textContent = (eu ? hasTcg(c) : hasCm(c))
-        ? `This card has ${eu ? 'TCGplayer (US)' : 'Cardmarket (Europe)'} prices. Switch the region at the top of the home screen to see them.`
+        ? `This card has ${eu ? 'TCGplayer (US)' : 'Cardmarket (Europe)'} prices. Switch the region in Settings to see them.`
         : 'Use the links below to check recent sales.';
     }
 
@@ -1076,10 +1115,38 @@ if (typeof document !== 'undefined') {
     renderLinks(c);
   }
 
+  // Low–high listing range with the market price marked.
+  function paintRange(low, mid, high, mark, cur) {
+    const ok = num(low) && num(high) && high > low;
+    $('#rBarWrap').hidden = !ok; $('#rRange').textContent = '';
+    if (!ok) return;
+    const pct = x => Math.max(0, Math.min(100, (x - low) / (high - low) * 100)).toFixed(1) + '%';
+    $('#rBarFill').style.width = num(mid) ? pct(mid) : '0';
+    $('#rBarDot').style.left = pct(mark);
+    $('#rLow').textContent = 'Low ' + money(low, cur);
+    $('#rMid').textContent = num(mid) ? 'Mid ' + money(mid, cur) : '';
+    $('#rHigh').textContent = 'High ' + money(high, cur);
+  }
+
   $('#rVariants').addEventListener('click', e => {
     const b = e.target.closest('button[data-k]'); if (!b) return;
     currentVariant = b.dataset.k; renderResult();
   });
+
+  /* ---------- Recently scanned (stored in this browser) ---------- */
+  const RECENT_KEY = 'card-scanner-recent';
+  let recent = [];
+  try { recent = JSON.parse(localStorage.getItem(RECENT_KEY) || '[]'); if (!Array.isArray(recent)) recent = []; } catch (e) { recent = []; }
+  const refKey = r => r && r[0] ? `${r[0].src}|${r[0].id}|${r[0].lang || 'en'}` : '';
+  function recordRecent(c) {
+    if (!c || !c.refs || !c.refs.length) return;
+    const p = priceFor(c, currentVariant), k = refKey(c.refs);
+    recent = [{ refs: c.refs, name: c.name, setName: c.setName || '', number: c.number || '', total: c.total || '', thumb: c.thumb || '', image: c.image || '',
+      lang: c.lang || 'en', graded: c.graded || '', price: p.price, currency: p.currency, variant: p.variant, at: Date.now() },
+      ...recent.filter(x => refKey(x.refs) !== k)].slice(0, 12);
+    try { localStorage.setItem(RECENT_KEY, JSON.stringify(recent)); } catch (e) {}
+  }
+  const openRecent = x => showResult({ name: x.name, number: x.number, total: x.total, setName: x.setName, image: x.image, thumb: x.thumb, refs: x.refs || [], lang: x.lang, graded: x.graded || undefined, partial: true, tcg: null, cm: null }, x.variant);
 
   /* ---------- Collection (stored in this browser) ---------- */
   const KEY = 'card-scanner-collection-v1';
@@ -1102,71 +1169,142 @@ if (typeof document !== 'undefined') {
     return { price: null, currency: 'USD', variant: null, variantName: '' };
   }
 
+  col.forEach(x => { if (!x.id) x.id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6); });
+  const mainCur = () => { const usd = col.some(x => x.currency === 'USD'), eur = col.some(x => x.currency === 'EUR'); return usd || !eur ? 'USD' : 'EUR'; };
+  const sumCur = cur => col.reduce((t, x) => t + (x.currency === cur ? (condValue(x) || 0) : 0), 0);
+  const cardCount = () => col.reduce((t, x) => t + qtyOf(x), 0);
+  const thumbOf = x => x.thumb || (x.image && !/\.(png|webp|jpg)$/.test(x.image) ? x.image + '/low.webp' : x.image) || '';
+  const img = (src, alt = '') => src ? `<img src="${esc(src)}" alt="${esc(alt)}" loading="lazy">` : '<span class="ph" aria-hidden="true"></span>';
+  let cFilter = 'all', cSort = 'value';
+  const SORTS = { value: 'Value ↓', recent: 'Recent', name: 'A–Z' };
+
   function renderCol() {
-    const sum = cur => col.reduce((t, x) => t + (x.currency === cur ? (condValue(x) || 0) : 0), 0);
-    const usd = sum('USD'), eur = sum('EUR'), n = col.reduce((t, x) => t + qtyOf(x), 0);
-    $('#cTotal').textContent = usd || !eur ? money(usd || 0) : money(eur, 'EUR');
-    $('#cCount').textContent = n + (n === 1 ? ' card' : ' cards') + (usd && eur ? ` · plus ${money(eur, 'EUR')}` : '');
+    const cur = mainCur(), other = cur === 'USD' ? 'EUR' : 'USD', n = cardCount();
+    $('#cTotal').textContent = moneyZ(sumCur(cur), cur);
+    const latest = col.map(x => x.checked).filter(Boolean).sort().pop();
+    $('#cCount').textContent = `${n} ${n === 1 ? 'card' : 'cards'}` + (sumCur(other) ? ` · plus ${money(sumCur(other), other)}` : '') + (latest ? ` · updated ${shortDate(latest)}` : '');
+    document.querySelectorAll('#cFilter button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.f === cFilter)));
+    $('#cSort').textContent = SORTS[cSort];
+    const keep = {
+      all: () => true, holo: x => /holo/i.test(x.variantName || ''), graded: x => !!x.graded, played: x => condOf(x) !== 'NM'
+    }[cFilter];
+    let list = col.filter(keep);
+    if (cSort === 'value') list = list.slice().sort((a, b) => (condValue(b) || 0) - (condValue(a) || 0));
+    else if (cSort === 'name') list = list.slice().sort((a, b) => String(a.name).localeCompare(String(b.name)));
     $('#cEmpty').hidden = col.length > 0;
-    $('#items').innerHTML = col.map((x, i) => {
-      const q = qtyOf(x), unit = unitValue(x), total = condValue(x);
-      return `<li>
-      <img src="${esc(x.thumb || (x.image && !/\.(png|webp|jpg)$/.test(x.image) ? x.image + '/low.webp' : x.image) || '')}" alt="">
-      <span class="n" data-open="${i}">${esc(x.name)}</span><span class="v">${esc(money(total, x.currency))}</span>
-      <span class="m">${esc([x.set, x.number && '#' + x.number, x.variantName, q > 1 && unit != null && money(unit, x.currency) + ' each', x.checked && 'updated ' + x.checked].filter(Boolean).join(' · '))}</span>
-      <span class="ctl">
-        <select data-cond="${i}" aria-label="Condition of ${esc(x.name)}">${Object.keys(COND).map(k => `<option value="${k}"${k === condOf(x) ? ' selected' : ''}>${k} · ${COND_NAMES[k]}</option>`).join('')}</select>
-        <span class="stepper"><button type="button" data-q="${i}" data-d="-1" aria-label="One fewer">−</button><b aria-live="polite">×${q}</b><button type="button" data-q="${i}" data-d="1" aria-label="One more">+</button></span>
-      </span>
-      <button class="rm" data-rm="${i}" aria-label="Remove ${esc(x.name)}">Remove</button></li>`;
+    $('#cNone').hidden = !col.length || list.length > 0;
+    $('#items').innerHTML = list.map(x => {
+      const q = qtyOf(x);
+      return `<button type="button" class="tilecard" data-id="${esc(x.id)}" aria-label="${esc(x.name)}, ${esc(COND_NAMES[condOf(x)])}, ${q} ${q === 1 ? 'copy' : 'copies'}">
+        <span class="art">${img(thumbOf(x))}<span class="badge cond">${esc(condOf(x))}</span>${q > 1 ? `<span class="badge qty">×${q}</span>` : ''}${x.graded ? `<span class="badge grade">${esc(x.graded)}</span>` : ''}</span>
+        <span class="tn">${esc(x.name)}</span>
+        <span class="tm">${esc([x.set, x.number].filter(Boolean).join(' · '))}</span>
+        <span class="tv">${esc(money(condValue(x), x.currency))}</span></button>`;
     }).join('');
   }
 
-  $('#items').addEventListener('click', e => {
-    const rm = e.target.closest('[data-rm]');
-    if (rm) {
-      if (rm.dataset.sure) { col.splice(+rm.dataset.rm, 1); saveCol(); renderCol(); }
-      else { rm.dataset.sure = '1'; rm.textContent = 'Tap again to remove'; setTimeout(() => { if (rm.isConnected) { rm.textContent = 'Remove'; delete rm.dataset.sure; } }, 3000); }
-      return;
-    }
-    const st = e.target.closest('[data-q]');
-    if (st) {
-      const x = col[+st.dataset.q]; if (!x) return;
-      x.qty = Math.max(1, Math.min(999, qtyOf(x) + (+st.dataset.d)));
-      saveCol(); renderCol(); return;
-    }
-    const op = e.target.closest('[data-open]');
-    if (op) {
-      const x = col[+op.dataset.open];
-      const [n, t] = String(x.number || '').split('/');
-      showResult({ name: x.name, number: n || '', total: t || '', setName: x.set, image: x.image, thumb: x.thumb, refs: x.refs || [], partial: true, tcg: null, cm: null }, x.variant);
-    }
-  });
+  /* ---------- Home ---------- */
+  function renderHome() {
+    const cur = mainCur(), n = cardCount();
+    $('#hTotal').textContent = moneyZ(sumCur(cur), cur);
+    // Change since the last "Update prices": each card remembers its previous price.
+    const withPrev = col.filter(x => x.currency === cur && num(x.prevPrice) && num(x.price));
+    const delta = withPrev.reduce((t, x) => t + (x.price - x.prevPrice) * COND[condOf(x)] * qtyOf(x), 0);
+    const dEl = $('#hDelta');
+    if (withPrev.length) {
+      const up = delta >= 0;
+      dEl.hidden = false; dEl.className = 'delta' + (up ? '' : ' down');
+      dEl.textContent = Math.abs(delta) < 0.005 ? 'No change' : `${up ? '▲' : '▼'} ${money(Math.abs(delta), cur)}`;
+      const since = withPrev.map(x => x.prevChecked).filter(Boolean).sort().pop();
+      $('#hDeltaNote').textContent = 'since your last price update' + (since ? ' · ' + shortDate(since) : '');
+    } else { dEl.hidden = true; $('#hDeltaNote').textContent = n ? 'Update prices in Collection to track changes' : ''; }
 
-  $('#items').addEventListener('change', e => {
-    const sel = e.target.closest('select[data-cond]'); if (!sel) return;
-    const x = col[+sel.dataset.cond]; if (!x || COND[sel.value] == null) return;
-    x.cond = sel.value; saveCol(); renderCol();
+    const top = col.filter(x => x.currency === cur).sort((a, b) => (condValue(b) || 0) - (condValue(a) || 0))[0];
+    $('#hTop').hidden = !top; $('#hEmpty').hidden = !!top;
+    if (top) {
+      $('#hTopImg').src = thumbOf(top); $('#hTopImg').hidden = !thumbOf(top);
+      $('#hTopName').textContent = top.name;
+      $('#hTopMeta').textContent = [top.set, top.number, top.variantName].filter(Boolean).join(' · ');
+      $('#hTopVal').textContent = money(condValue(top), top.currency);
+      const chg = num(top.prevPrice) && num(top.price) ? (top.price - top.prevPrice) / top.prevPrice * 100 : null;
+      const c = $('#hTopChg');
+      c.textContent = chg == null || Math.abs(chg) < 0.05 ? '' : `${chg >= 0 ? '▲' : '▼'} ${Math.abs(chg).toFixed(1)}%`;
+      c.className = 'tchg' + (chg != null && chg < 0 ? ' down' : '');
+      $('#hTop').dataset.id = top.id;
+    }
+    $('#hCountN').textContent = String(n);
+    $('#hCountMeta').textContent = `${n === 1 ? 'card' : 'cards'} · ${col.length} ${col.length === 1 ? 'printing' : 'printings'}`;
+
+    $('#hRecentWrap').hidden = !recent.length;
+    $('#hRecent').innerHTML = recent.slice(0, 10).map((x, i) => `<button type="button" class="rcard" data-r="${i}">${img(x.thumb || x.image, '')}<b>${esc(x.name)}</b><span>${esc(x.price != null ? money(x.price, x.currency) : x.setName)}</span></button>`).join('');
+  }
+  $('#hRecent').addEventListener('click', e => { const b = e.target.closest('[data-r]'); if (b && recent[+b.dataset.r]) openRecent(recent[+b.dataset.r]); });
+  $('#hTop').addEventListener('click', () => { const x = col.find(y => y.id === $('#hTop').dataset.id); if (x) openSaved(x); });
+  $('#hCount').addEventListener('click', () => show('collection'));
+  $('#hSeeAll').addEventListener('click', () => show('collection'));
+  $('#hTop10').addEventListener('click', () => { show('explore'); fillSets(); setTimeout(() => $('#qSet').focus(), 50); });
+  $('#hEmpty').addEventListener('click', () => openCamera());
+
+  const openSaved = x => {
+    const [n, t] = String(x.number || '').split('/');
+    showResult({ name: x.name, number: n || '', total: t || '', setName: x.set, image: x.image, thumb: x.thumb, refs: x.refs || [], graded: x.graded || undefined, partial: true, tcg: null, cm: null }, x.variant);
+  };
+
+  $('#cFilter').addEventListener('click', e => { const b = e.target.closest('[data-f]'); if (!b) return; cFilter = b.dataset.f; renderCol(); });
+  $('#cSort').addEventListener('click', () => { const k = Object.keys(SORTS); cSort = k[(k.indexOf(cSort) + 1) % k.length]; renderCol(); });
+
+  /* ---------- Saved-card sheet: condition, quantity, remove ---------- */
+  let sheetId = null;
+  function paintSheet() {
+    const x = col.find(y => y.id === sheetId); if (!x) { closeSheet(); return; }
+    $('#iImg').src = thumbOf(x); $('#iImg').alt = x.name;
+    $('#iName').textContent = x.name;
+    $('#iMeta').textContent = [x.graded, x.set, x.number, x.variantName].filter(Boolean).join(' · ');
+    const q = qtyOf(x), u = unitValue(x);
+    $('#iVal').textContent = money(condValue(x), x.currency) + (q > 1 && u != null ? ` · ${money(u, x.currency)} each` : '');
+    document.querySelectorAll('#iCond button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.c === condOf(x))));
+    $('#iQty').textContent = String(q);
+  }
+  function openSheet(id) {
+    sheetId = id; $('#iRemove').textContent = 'Remove from collection'; delete $('#iRemove').dataset.sure;
+    paintSheet(); $('#itemSheet').hidden = false; setTimeout(() => $('#iClose').focus(), 30);
+  }
+  function closeSheet() { $('#itemSheet').hidden = true; sheetId = null; }
+  const sheetItem = () => col.find(y => y.id === sheetId);
+  $('#items').addEventListener('click', e => { const b = e.target.closest('[data-id]'); if (b) openSheet(b.dataset.id); });
+  $('#iCond').addEventListener('click', e => { const b = e.target.closest('[data-c]'), x = sheetItem(); if (!b || !x) return; x.cond = b.dataset.c; saveCol(); paintSheet(); renderCol(); });
+  $('#iLess').addEventListener('click', () => { const x = sheetItem(); if (!x) return; x.qty = Math.max(1, qtyOf(x) - 1); saveCol(); paintSheet(); renderCol(); });
+  $('#iMore').addEventListener('click', () => { const x = sheetItem(); if (!x) return; x.qty = Math.min(999, qtyOf(x) + 1); saveCol(); paintSheet(); renderCol(); });
+  $('#iView').addEventListener('click', () => { const x = sheetItem(); closeSheet(); if (x) openSaved(x); });
+  $('#iRemove').addEventListener('click', e => {
+    const b = e.currentTarget;
+    if (!b.dataset.sure) { b.dataset.sure = '1'; b.textContent = 'Tap again to remove'; return; }
+    col = col.filter(y => y.id !== sheetId); saveCol(); closeSheet(); renderCol(); toast('Removed from your collection');
   });
+  $('#iClose').addEventListener('click', closeSheet);
+  $('#iBackdrop').addEventListener('click', closeSheet);
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#itemSheet').hidden) closeSheet(); });
 
   $('#saveCard').addEventListener('click', () => {
     if (!current || !$('#rSpin').hidden) return;
     const p = priceFor(current, currentVariant);
     const same = col.find(x => x.refs && current.refs && x.refs[0] && current.refs[0] && x.refs[0].id === current.refs[0].id && (x.refs[0].lang || 'en') === (current.refs[0].lang || 'en') && (x.variant || null) === (p.variant || null));
     if (same) {
-      same.qty = Math.min(999, qtyOf(same) + rQty); same.cond = rCond; Object.assign(same, p, { checked: today() });
+      same.qty = Math.min(999, qtyOf(same) + rQty); same.cond = rCond; if (current.graded) same.graded = current.graded; Object.assign(same, p, { checked: today() });
       saveCol(); renderCol();
-      $('#saveMsg').textContent = `Already saved — now ×${qtyOf(same)} ✓`;
+      $('#saveMsg').textContent = `Already saved — now ×${qtyOf(same)}`; $('#saveLabel').textContent = `In collection ×${qtyOf(same)} ✓`;
+      toast(`Already in your collection — now ×${qtyOf(same)}`);
       return;
     }
     col.unshift({
       id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
       refs: current.refs, name: current.name, set: current.setName,
       number: (current.number || '') + (current.total ? '/' + current.total : ''),
-      image: current.image || '', thumb: current.thumb || '', ...p, cond: rCond, qty: rQty, checked: today()
+      image: current.image || '', thumb: current.thumb || '', ...p, cond: rCond, qty: rQty, checked: today(), graded: current.graded || ''
     });
     saveCol(); renderCol();
-    $('#saveMsg').textContent = 'Saved ✓';
+    $('#saveMsg').textContent = 'Added to your collection'; $('#saveLabel').textContent = 'Added ✓';
+    toast('Added to your collection');
   });
 
   $('#refreshAll').addEventListener('click', async e => {
@@ -1178,7 +1316,13 @@ if (typeof document !== 'undefined') {
       try {
         const c = await refreshCard(x.refs || []);
         if (!c) failed++;
-        else { const p = priceFor(c, x.variant); if (p.price != null) Object.assign(x, p, { checked: today() }); else noPrice++; }
+        else {
+          const p = priceFor(c, x.variant);
+          if (p.price != null) {
+            if (num(x.price) && x.currency === p.currency) { x.prevPrice = x.price; x.prevChecked = x.checked; }
+            Object.assign(x, p, { checked: today() });
+          } else noPrice++;
+        }
       }
       catch (err) { failed++; }
     }
@@ -1192,14 +1336,16 @@ if (typeof document !== 'undefined') {
     try { await navigator.clipboard.writeText(text); toast('Backup copied. Paste it into a note to keep it safe.'); }
     catch (e) { window.prompt('Copy this backup text:', text); }
   });
-  $('#csvCol').addEventListener('click', () => {
+  function exportCsv() {
     if (!col.length) { toast('Nothing to export yet.'); return; }
     const url = URL.createObjectURL(new Blob(['\uFEFF' + toCsv(col)], { type: 'text/csv;charset=utf-8' }));
     const a = document.createElement('a');
     a.href = url; a.download = `card-collection-${today()}.csv`;
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 4000);
-  });
+  }
+  $('#csvCol').addEventListener('click', exportCsv);
+  $('#csvCol2').addEventListener('click', exportCsv);
   $('#importCol').addEventListener('click', () => {
     const t = window.prompt('Paste a backup you copied earlier:');
     if (!t) return;
@@ -1215,6 +1361,7 @@ if (typeof document !== 'undefined') {
         variantName: String(x.variantName || ''), checked: String(x.checked || ''),
         qty: qtyOf(x), cond: condOf(x)
       }));
+      add.forEach(x => { x.graded = ''; });
       col = add.concat(col); saveCol(); renderCol(); toast(`Restored ${add.length} card${add.length === 1 ? '' : 's'}.`);
     } catch (e) { toast('That doesn’t look like a backup.'); }
   });
@@ -1222,15 +1369,13 @@ if (typeof document !== 'undefined') {
   /* ---------- Manual search ---------- */
   $('#searchForm').addEventListener('submit', async e => {
     e.preventDefault();
-    const name = $('#qName').value.trim(), numRaw = $('#qNum').value.trim();
-    if (!name) return;
+    const { name, ni } = splitQuery($('#qName').value);
+    if (!name && !ni) return;
+    $('#qName').blur();
     const msg = $('#searchMsg'), out = $('#searchResults');
     msg.innerHTML = '<span class="spin" aria-hidden="true"></span> Searching…'; out.innerHTML = '';
     try {
-      let ni = null;
-      if (numRaw) ni = parseNumber(numRaw.includes('/') ? numRaw : numRaw + ' ') || parseNumber(numRaw + '/999') || { num: numRaw.toUpperCase().replace(/\s/g, ''), total: null };
-      if (ni && ni.total === '999') ni.total = null;
-      const cards = await lookup(ni, [name], $('#qLang').value || undefined);
+      const cards = await lookup(ni, name ? [name] : [], $('#qLang').value || undefined);
       if (!cards.length) { msg.textContent = 'No cards found. Check the spelling, or leave the number empty.'; return; }
       if (cards.length === 1) { msg.textContent = ''; showResult(cards[0]); return; }
       msg.textContent = `${cards.length} matches — tap yours.${ni ? '' : ' Adding the number narrows it down.'}`;
@@ -1244,12 +1389,16 @@ if (typeof document !== 'undefined') {
     const out = $('#setResults'); if (!topSet) return;
     const top = topCards(topSet.cards, REGION, 10);
     if (!top.length) { out.innerHTML = ''; $('#setMsg').textContent = `No ${REGION === 'eu' ? 'Cardmarket' : 'TCGplayer'} prices listed for ${topSet.name}.`; return; }
-    $('#setMsg').textContent = `Top ${top.length} most valuable in ${topSet.name} (${REGION === 'eu' ? 'Cardmarket €' : 'TCGplayer $'}).${topSet.updated ? ' Prices from ' + new Date(topSet.updated).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) + '.' : ''} Tap a card for details.`;
-    out.className = 'toplist';
-    out.innerHTML = top.map((x, i) => `<button type="button" data-i="${i}"><b class="rank">${i + 1}</b>
-      <img src="${esc(x.card.thumb || '')}" alt="" loading="lazy">
-      <span class="tn">${esc(x.card.name)}<small>#${esc(x.card.number)}${x.card.rarity ? ' · ' + esc(x.card.rarity) : ''}${x.top.variantName ? ' · ' + esc(x.top.variantName) : ''}</small></span>
-      <span class="tv">${esc(money(x.top.price, x.top.currency))}</span></button>`).join('');
+    $('#setMsg').textContent = `${topSet.name}${topSet.updated ? ' · prices from ' + new Date(topSet.updated).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : ''} · tap a card for details`;
+    out.className = '';
+    const pod = [1, 0, 2].filter(i => top[i]).map(i => {
+      const x = top[i];
+      return `<button type="button" data-i="${i}" class="p${i + 1}">${img(x.card.thumb, '')}<span class="pbadge">#${i + 1}</span><span class="pn">${esc(x.card.name)}</span><span class="pp">${esc(money(x.top.price, x.top.currency))}</span></button>`;
+    }).join('');
+    const rest = top.slice(3).map((x, k) => `<li><button type="button" data-i="${k + 3}"><span class="rk">${k + 4}</span>${img(x.card.thumb, '')}
+      <span class="rn">${esc(x.card.name)}<small>#${esc(x.card.number)}${x.card.rarity ? ' · ' + esc(x.card.rarity) : ''}${x.top.variantName ? ' · ' + esc(x.top.variantName) : ''}</small></span>
+      <span class="rv">${esc(money(x.top.price, x.top.currency))}</span></button></li>`).join('');
+    out.innerHTML = `<div class="podium">${pod}</div>${rest ? `<ol class="ranks">${rest}</ol>` : ''}`;
     out.onclick = e => { const b = e.target.closest('button[data-i]'); if (b) showResult(top[+b.dataset.i].card); };
   }
   const setOptions = [];   // sets shown in the drop-down, in the same order
@@ -1299,32 +1448,38 @@ if (typeof document !== 'undefined') {
   try { const r = localStorage.getItem(RKEY); if (r === 'us' || r === 'eu') REGION = r; } catch (e) {}
   function paintRegion() {
     document.querySelectorAll('#regionPick button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.r === REGION)));
+    $('#regionChipText').textContent = REGION === 'eu' ? 'EU · €' : 'US · $';
+    $('#regionChip').setAttribute('aria-label', `Prices: ${REGION === 'eu' ? 'Europe, Cardmarket, euros' : 'United States, TCGplayer, dollars'}. Tap to switch`);
+    $('#topRegion').textContent = REGION === 'eu' ? 'Cardmarket · EU €' : 'TCGplayer · US $';
   }
-  $('#regionPick').addEventListener('click', e => {
-    const b = e.target.closest('button[data-r]'); if (!b || b.dataset.r === REGION) return;
-    REGION = b.dataset.r;
+  function setRegion(r) {
+    if (r === REGION) return;
+    REGION = r;
     try { localStorage.setItem(RKEY, REGION); } catch (err) {}
-    paintRegion(); renderCol(); renderTop();
+    paintRegion(); renderCol(); renderHome(); renderTop();
     if (!$('#result').hidden && current && $('#rSpin').hidden) { currentVariant = defaultVariant(current); renderResult(); }
     if (col.some(x => (x.currency === 'EUR') !== (REGION === 'eu')))
-      $('#colMsg').textContent = 'Tap “Update all prices” to re-price your saved cards for this region.';
-  });
+      $('#colMsg').textContent = 'Tap the refresh button to re-price your saved cards for this region.';
+  }
+  $('#regionPick').addEventListener('click', e => { const b = e.target.closest('button[data-r]'); if (b) setRegion(b.dataset.r); });
+  $('#regionChip').addEventListener('click', () => { setRegion(REGION === 'eu' ? 'us' : 'eu'); toast(REGION === 'eu' ? 'Showing Europe prices (Cardmarket, €)' : 'Showing US prices (TCGplayer, $)'); });
   paintRegion();
 
-  /* ---------- Night mode ---------- */
-  // Follows the phone's setting until the moon button is used; the choice is remembered.
+  /* ---------- Appearance ---------- */
+  // Dark by default; Light, or Auto to follow the phone. Saved in this browser.
   const TKEY = 'card-scanner-theme';
   const darkQuery = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
-  const isDark = () => { const t = document.documentElement.dataset.theme; return t ? t === 'dark' : !!(darkQuery && darkQuery.matches); };
+  const themeOf = () => document.documentElement.dataset.theme || 'dark';
   function paintTheme() {
-    const d = isDark();
-    $('#themeBtn').setAttribute('aria-pressed', String(d));
-    $('#themeBtn').setAttribute('aria-label', d ? 'Switch to day mode' : 'Switch to night mode');
+    const t = themeOf();
+    document.querySelectorAll('#themePick button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.t === t)));
+    const light = t === 'light' || (t === 'auto' && darkQuery && !darkQuery.matches);
+    const meta = document.querySelector('meta[name=theme-color]'); if (meta) meta.content = light ? '#F6F6F7' : '#0A0A0B';
   }
-  $('#themeBtn').addEventListener('click', () => {
-    const next = isDark() ? 'light' : 'dark';
-    document.documentElement.dataset.theme = next;
-    try { localStorage.setItem(TKEY, next); } catch (e) {}
+  $('#themePick').addEventListener('click', e => {
+    const b = e.target.closest('button[data-t]'); if (!b) return;
+    document.documentElement.dataset.theme = b.dataset.t;
+    try { localStorage.setItem(TKEY, b.dataset.t); } catch (err) {}
     paintTheme();
   });
   if (darkQuery && darkQuery.addEventListener) darkQuery.addEventListener('change', paintTheme);
@@ -1336,16 +1491,18 @@ if (typeof document !== 'undefined') {
   $('#rCond').addEventListener('click', e => { const b = e.target.closest('button[data-c]'); if (!b) return; rCond = b.dataset.c; paintYours(); });
   $('#rLess').addEventListener('click', () => { rQty = Math.max(1, rQty - 1); paintYours(); });
   $('#rMore').addEventListener('click', () => { rQty = Math.min(999, rQty + 1); paintYours(); });
+  document.querySelectorAll('#tabs [data-tab]').forEach(b => b.addEventListener('click', () => show(b.dataset.tab)));
   $('#startScan').addEventListener('click', openCamera);
   $('#scanAgain').addEventListener('click', openCamera);
-  $('#closeCam').addEventListener('click', () => { closeCamera(); show('home'); renderCol(); });
+  $('#closeCam').addEventListener('click', () => { closeCamera(); show(lastTab); });
+  $('#camLast').addEventListener('click', () => { const x = recent[0]; if (!x) return; closeCamera(); openRecent(x); });
   $('#camShot').addEventListener('click', () => { if (scanning) { forceRead = true; camStatus('Reading…', 'Hold the card still'); } });
-  $('#camType').addEventListener('click', () => { closeCamera(); show('home'); renderCol(); $('#searchPanel').scrollIntoView(); $('#qName').focus(); });
-  $('#backHome').addEventListener('click', () => { show('home'); renderCol(); });
+  $('#camType').addEventListener('click', () => { closeCamera(); show('explore'); $('#qName').focus(); });
+  $('#backHome').addEventListener('click', () => show(lastTab));
   $('#wrongCard').addEventListener('click', () => {
-    show('home');
-    if (current) { $('#qName').value = current.name; $('#qNum').value = ''; }
-    $('#searchPanel').scrollIntoView({ behavior: 'smooth' }); $('#qName').focus();
+    show('explore');
+    if (current) $('#qName').value = current.name;
+    $('#qName').focus();
   });
   $('#torch').addEventListener('click', async () => {
     const t = stream && stream.getVideoTracks()[0]; if (!t) return;
@@ -1353,13 +1510,13 @@ if (typeof document !== 'undefined') {
     catch (e) { torchOn = false; }
   });
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden && stream) { closeCamera(); show('home'); renderCol(); }
+    if (document.hidden && stream) { closeCamera(); show(lastTab); }
   });
   window.addEventListener('load', () => setTimeout(() => { getWorker().catch(() => {}); tcgdexSets().catch(() => {}); }, 1500));
 
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost'))
     window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
 
-  renderCol();
+  show('home');
 })();
 }
