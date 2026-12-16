@@ -1,0 +1,25 @@
+name: Embedding experiment
+
+# Experiment only: measures how well a small neural network recognises cards. Changes nothing in the app.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-save sharp onnxruntime-node
+      - run: node scripts/embed-experiment.js 500
+      - uses: actions/upload-artifact@v4
+        with:
+          name: embeddings
+          path: emb-out/*.i8
+          retention-days: 14
