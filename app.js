@@ -815,6 +815,26 @@ if (typeof document !== 'undefined') {
     c.getContext('2d').drawImage(v, 0, 0);
     return c;
   }
+  // Sharpness of the card area in a snapshot (the number strip and name carry the most fine detail).
+  function snapSharp(c, r) {
+    const w = 200, h = Math.round(w * r.h / r.w), t = document.createElement('canvas'); t.width = w; t.height = h;
+    const ctx = t.getContext('2d', { willReadFrequently: true });
+    ctx.drawImage(c, r.x, r.y, r.w, r.h, 0, 0, w, h);
+    const p = ctx.getImageData(0, 0, w, h).data, g = new Uint8Array(w * h);
+    for (let i = 0; i < g.length; i++) g[i] = 0.299 * p[i * 4] + 0.587 * p[i * 4 + 1] + 0.114 * p[i * 4 + 2];
+    return sharpness(g, w, h);
+  }
+  // Three quick frames (about a quarter of a second), keep the sharpest: nothing for the person to do.
+  async function takeBestSnap() {
+    const r = guideInVideo(); let best = null, bs = -1;
+    for (let i = 0; i < 3; i++) {
+      const c = takeSnap(); if (!c) return best;
+      const s = r ? snapSharp(c, r) : 0;
+      if (s > bs) { bs = s; best = c; }
+      if (i < 2) await new Promise(res => setTimeout(res, 90));
+    }
+    return best;
+  }
   // Cheap look at the guide box in the live video: is a card in it, is it holding still, and is the picture sharp?
   function lookAtGuide() {
     const r = guideInVideo(); if (!r) return null;
@@ -848,7 +868,8 @@ if (typeof document !== 'undefined') {
   }
   // Freeze a picture of the card, then read it every way we can: number, artwork, name.
   async function analyseSnap(manual) {
-    const snap = takeSnap(); if (!snap) return;
+    setGuide('snapped');
+    const snap = await takeBestSnap(); if (!snap) return;
     snapEl = snap;
     try {
       freezeFrame(); setGuide('snapped'); setSteps(1);
@@ -859,7 +880,7 @@ if (typeof document !== 'undefined') {
       if (res && (await (res.slab ? handleSlab(res, true) : handleRead(res, true)))) return;
       if (!scanning) return;
       camStatus('Matching the artwork…', 'Comparing with every card');
-      if (await artGuess(true)) return;
+      if (await fuseGuess(res)) return;
       if (!scanning) return;
       camStatus('Reading the name…', '');
       if (await nameGuess()) return;
@@ -1049,7 +1070,7 @@ if (typeof document !== 'undefined') {
       cards = await lookup(null, words, scanLang());
       if (!cards.length && words[0].length >= 5) cards = await lookup(null, [words[0].slice(0, 4)], scanLang());   // a misread letter: search the start of the name
     } catch (e) { return false; }
-    cards = rankByName(cards, words).slice(0, 12);
+    cards = rankByName(cards, words).slice(0, 6);
     if (!scanning || !cards.length) return false;
     await present(cards, `“${words.join(' ')}”`, 'Best guess from the name');
     return true;
@@ -1076,19 +1097,27 @@ if (typeof document !== 'undefined') {
     }
     return out;
   }
-  async function artGuess(still = false) {
+  // Combine every clue from the snapshot: the artwork (top 40 look-alikes), the name read along the top, and the number if it
+  // was read but matched nothing. A card that fits several clues beats one that only looks similar, so the list stays short and right.
+  async function fuseGuess(res) {
     if (!art) return false;
     const r = guideInVideo(); if (!r) return false;
-    const top = matchArt(art.idx, describeFrame(r), 6), a = top[0], b = top[1];
-    // Same best match on two looks in a row, clearly better than the rest, so one odd frame can't choose the card.
-    const ok = a.score >= 0.55 && (a.score - (b ? b.score : 0) >= 0.03 || a.score >= 0.8);
-    artVotes = artVotes.filter(x => Date.now() - x.t < 4000);
-    if (ok) artVotes.push({ i: a.i, t: Date.now() }); else { artVotes = []; return false; }
-    if (!still && artVotes.filter(x => x.i === a.i).length < 2) { camStatus('Looking at the artwork…', 'hold steady'); return false; }
-    camStatus('Matching the artwork…', art.meta.cards[a.i][1]);
-    const names = [...new Set(top.filter(x => x.score >= a.score - 0.06).map(x => art.meta.cards[x.i]))];
+    const top = matchArt(art.idx, describeFrame(r), 40);
+    if (!top.length) return false;
+    let words = [];
+    try { words = await readName(r); } catch (e) {}
+    const ni = res && res.ni && res.ni.num ? res.ni : null;
+    const ranked = top.map(x => {
+      const e = art.meta.cards[x.i], ns = words.length ? nameScore(e[1], words) : 0;
+      const numHit = ni && bareNumber(e[2]) === bareNumber(ni.num) ? 1 : 0;
+      return { e, art: x.score, ns, total: x.score + 0.6 * ns + 0.4 * numHit };
+    }).sort((a, b) => b.total - a.total);
+    const best = ranked[0], evidence = words.length || ni;
+    if (evidence ? (best.ns < 0.6 && !(ni && bareNumber(best.e[2]) === bareNumber(ni.num)) && best.art < 0.7) : best.art < 0.5) return false;
+    const pool = ranked.filter(x => x.total >= best.total - (evidence ? 0.12 : 0.04) && (!words.length || x.ns >= 0.6 || x.art >= 0.8)).slice(0, 4);
+    camStatus('Matching…', pool[0].e[1]);
     let cards = [];
-    for (const e of names.slice(0, 4)) {
+    for (const { e } of pool) {
       try {
         const found = await lookup(null, nameWords(e[1]), scanLang());
         const exact = found.filter(c => c.refs.some(x => x.id === e[0]));
@@ -1097,7 +1126,7 @@ if (typeof document !== 'undefined') {
     }
     cards = cards.filter((c, i) => cards.findIndex(d => d.refs[0].id === c.refs[0].id) === i);
     if (!scanning || !cards.length) return false;
-    await present(cards, 'the artwork', 'Matched by picture');
+    await present(cards, words.length ? `“${words.join(' ')}” and the artwork` : 'the artwork', 'Matched by picture');
     return true;
   }
   async function handleRead({ ni, r }, force) {
