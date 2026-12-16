@@ -835,20 +835,32 @@ if (typeof document !== 'undefined') {
     }
     return best;
   }
-  // Cheap look at the guide box in the live video: is a card in it, is it holding still, and is the picture sharp?
+  // Cheap look at the live video around the guide box: do all four edges of a card sit on the box, is it holding still, is it sharp?
+  // The picture is the box plus a margin (80x110, the box is the middle 64x88). A card edge shows up as a colour jump between
+  // a thin band just inside the box edge and one just outside it.
+  const LK_W = 80, LK_H = 110, LK_X = 8, LK_Y = 11, LK_GW = 64, LK_GH = 88, LK_OFF = 4;
   function lookAtGuide() {
     const r = guideInVideo(); if (!r) return null;
-    const v = $('#video'), w = 64, h = 88, c = lookAtGuide.c || (lookAtGuide.c = document.createElement('canvas'));
-    c.width = w; c.height = h;
+    const v = $('#video'), c = lookAtGuide.c || (lookAtGuide.c = document.createElement('canvas'));
+    c.width = LK_W; c.height = LK_H;
     const ctx = c.getContext('2d', { willReadFrequently: true });
-    ctx.drawImage(v, r.x, r.y, r.w, r.h, 0, 0, w, h);
-    const p = ctx.getImageData(0, 0, w, h).data, g = new Uint8Array(w * h);
-    let m = 0; for (let i = 0; i < g.length; i++) { g[i] = 0.299 * p[i * 4] + 0.587 * p[i * 4 + 1] + 0.114 * p[i * 4 + 2]; m += g[i]; }
-    m /= g.length; let sd = 0; for (let i = 0; i < g.length; i++) sd += (g[i] - m) * (g[i] - m); sd = Math.sqrt(sd / g.length);
+    ctx.drawImage(v, r.x - r.w * 0.125, r.y - r.h * 0.125, r.w * 1.25, r.h * 1.25, 0, 0, LK_W, LK_H);
+    const p = ctx.getImageData(0, 0, LK_W, LK_H).data, g = new Uint8Array(LK_W * LK_H);
+    for (let i = 0; i < g.length; i++) g[i] = 0.299 * p[i * 4] + 0.587 * p[i * 4 + 1] + 0.114 * p[i * 4 + 2];
+    const px = (x, y) => (y * LK_W + x) * 4;
+    const jump = (xa, ya, xb, yb) => { const a = px(xa, ya), b = px(xb, yb); return Math.abs(p[a] - p[b]) + Math.abs(p[a + 1] - p[b + 1]) + Math.abs(p[a + 2] - p[b + 2]); };
+    const side = (n, f) => { let hit = 0; for (let i = 0; i < n; i++) if (f(i) > 45) hit++; return hit / n; };
+    const x0 = LK_X, x1 = LK_X + LK_GW - 1, y0 = LK_Y, y1 = LK_Y + LK_GH - 1, o = LK_OFF, m = 6;
+    const edges = {
+      top: side(LK_GW - 2 * m, i => jump(x0 + m + i, y0 + o, x0 + m + i, y0 - o)),
+      bottom: side(LK_GW - 2 * m, i => jump(x0 + m + i, y1 - o, x0 + m + i, y1 + o)),
+      left: side(LK_GH - 2 * m, i => jump(x0 + o, y0 + m + i, x0 - o, y0 + m + i)),
+      right: side(LK_GH - 2 * m, i => jump(x1 - o, y0 + m + i, x1 + o, y0 + m + i))
+    };
     let diff = 99;
     if (prevLook) { diff = 0; for (let i = 0; i < g.length; i++) diff += Math.abs(g[i] - prevLook[i]); diff /= g.length; }
     prevLook = g;
-    return { sd, diff, sharp: sharpness(g, w, h) };
+    return { edges, diff, sharp: sharpness(g, LK_W, LK_H) };
   }
   async function loop() {
     if (!scanning) return;
@@ -858,9 +870,15 @@ if (typeof document !== 'undefined') {
         const lk = lookAtGuide();
         if (lk) {
           bestSharp = Math.max(lk.sharp, bestSharp * 0.98);
-          // As soon as a card fills the box, take the picture: no holding still, no waiting for focus.
-          if (lk.sd <= 22) { steadyN = 0; setGuide('searching'); camStatus('Line up the card', 'It snaps a picture by itself'); }
-          else if (++steadyN >= 2) { steadyN = 0; await analyseSnap(false); }
+          const e = lk.edges, weak = Object.keys(e).filter(k => e[k] < 0.6);
+          const still = lk.diff < 4, sharp = lk.sharp >= bestSharp * 0.8;
+          if (weak.length) {
+            steadyN = 0; setGuide('searching');
+            const none = weak.length === 4, tip = none ? 'Put a card in the box' : `Line up the ${weak.join(' and ')} edge${weak.length > 1 ? 's' : ''} of the card with the box`;
+            camStatus(none ? 'Line up the card' : 'Almost — fit the card to the box', tip);
+          } else if (!still || !sharp) { steadyN = 0; setGuide('reading'); camStatus(still ? 'Focusing…' : 'Lined up — hold it a moment', 'Taking a picture when it’s steady and sharp'); }
+          else if (++steadyN >= 4) { steadyN = 0; await analyseSnap(false); }
+          else { setGuide('reading'); camStatus('Lined up — hold it…', 'Taking a picture'); }
         }
       }
     } catch (e) { console.warn(e); }
