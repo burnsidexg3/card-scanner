@@ -24,7 +24,7 @@ async function get(url, tries = 6, bin = false) {
       err = new Error('HTTP ' + r.status);
       if (r.status === 404) break;
     } catch (e) { err = e; }
-    await sleep(1500 * (i + 1));
+    await sleep(Math.min(20000, 1500 * (i + 1)));
   }
   throw err;
 }
@@ -52,11 +52,14 @@ async function describeUrl(urls) {
 
   // every card id (pokemontcg.io): small pages, it fails at random
   const cards = [];
-  for (let page = 1; ; page++) {
-    const r = await get(`${PTCG}/cards?page=${page}&pageSize=250&select=id,name,number,set`);
-    const d = (r && r.data) || [];
+  let bad = 0;
+  for (let page = 1; bad < 4; page++) {
+    let d;
+    try { d = ((await get(`${PTCG}/cards?page=${page}&pageSize=100&select=id,name,number,set`, 12)) || {}).data || []; bad = 0; }
+    catch (e) { console.log('page', page, 'failed, skipping:', e.message); bad++; continue; }   // a later run fills any gap
     for (const c of d) cards.push([c.id, c.name, c.number, c.set && c.set.id]);
-    if (d.length < 250 || (LIMIT && cards.length >= LIMIT)) break;
+    if (!d.length || (LIMIT && cards.length >= LIMIT)) break;
+    if (page % 20 === 0) console.log('listed', cards.length);
   }
   if (LIMIT) cards.length = Math.min(cards.length, LIMIT);
   console.log('cards listed:', cards.length);
@@ -78,7 +81,7 @@ async function describeUrl(urls) {
   keep.forEach((i, k) => bin.set(result[i], k * A.ART_DIM));
   const v = crypto.createHash('sha1').update(bin).digest('hex').slice(0, 10);
   const meta = { v, dim: A.ART_DIM, updated: new Date().toISOString(), cards: keep.map(i => cards[i]) };
-  if (keep.length < cards.length * 0.9 && !LIMIT) { console.error(`Only ${keep.length}/${cards.length} cards could be indexed; keeping the old index.`); process.exit(1); }
+  if (keep.length < Math.max(old.size * 0.9, 5000) && !LIMIT) { console.error(`Only ${keep.length}/${cards.length} cards could be indexed; keeping the previous index.`); process.exit(1); }
   fs.writeFileSync(path.join(OUT, 'index.bin'), bin);
   fs.writeFileSync(path.join(OUT, 'meta.json'), JSON.stringify(meta));
   console.log(`Done. ${keep.length} cards indexed (${(bin.length / 1e6).toFixed(1)} MB), skipped ${cards.length - keep.length}.`);
