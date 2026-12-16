@@ -489,8 +489,80 @@ function matchArt(idx, descs, top = 5) {
   return res;
 }
 
+// Score of one indexed card against the camera picture (-1..1), for ranking cards that are already known candidates.
+function scoreArt(idx, descs, i) {
+  const list = Array.isArray(descs) ? descs : [descs]; let best = -2;
+  for (const q of list) {
+    let qn = 0, d = 0; const o = i * ART_DIM;
+    for (let j = 0; j < ART_DIM; j++) { qn += q[j] * q[j]; d += q[j] * idx.vecs[o + j]; }
+    best = Math.max(best, d / ((Math.sqrt(qn) || 1) * idx.norms[i]));
+  }
+  return best;
+}
+
+// ---- Straightening a card ----------------------------------------------------------------------------------------
+// findQuad: given a picture (RGBA) and a rough box where the card should be, find the card's four real corners by locating
+// its outer edge on each side. warpQuad: stretch those four corners out to a flat upright rectangle.
+function fitLine(pts) {   // pts: [along, across]; fits across = m*along + b, ignoring outliers
+  let use = pts, fit = null;
+  for (let pass = 0; pass < 3; pass++) {
+    const n = use.length; if (n < 4) return null;
+    let su = 0, sv = 0, suu = 0, suv = 0;
+    for (const [u, v] of use) { su += u; sv += v; suu += u * u; suv += u * v; }
+    const den = n * suu - su * su; if (Math.abs(den) < 1e-9) return null;
+    const m = (n * suv - su * sv) / den, b = (sv - m * su) / n;
+    const res = pts.map(([u, v]) => Math.abs(v - (m * u + b))), sorted = [...res].sort((x, y) => x - y);
+    const tol = Math.max(1.5, sorted[sorted.length >> 1] * 2.5);
+    use = pts.filter((p, i) => res[i] <= tol); fit = { m, b, n: use.length };
+  }
+  return fit.n >= 5 ? fit : null;
+}
+function findQuad(p, w, h, rect) {
+  const at = (x, y) => (Math.max(0, Math.min(h - 1, Math.round(y))) * w + Math.max(0, Math.min(w - 1, Math.round(x)))) * 4;
+  const jump = (x0, y0, x1, y1) => { const a = at(x0, y0), b = at(x1, y1); return Math.abs(p[a] - p[b]) + Math.abs(p[a + 1] - p[b + 1]) + Math.abs(p[a + 2] - p[b + 2]); };
+  const gap = 2, band = 0.1;
+  // from outside going in, the first strong colour change is the card's outer edge
+  const edge = (cx, cy, dx, dy, L) => {
+    let mx = 0; const js = [];
+    for (let k = -L; k <= L; k++) { const x = cx + k * dx, y = cy + k * dy, j = jump(x - gap * dx, y - gap * dy, x + gap * dx, y + gap * dy); js.push(j); if (j > mx) mx = j; }
+    if (mx < 40) return null;
+    for (let i = 0; i < js.length; i++) if (js[i] >= mx * 0.6) return i - L;
+    return null;
+  };
+  const side = (n, mk) => { const pts = []; for (let i = 0; i < n; i++) { const t = 0.12 + 0.76 * i / (n - 1), q = mk(t); const k = edge(q[0], q[1], q[2], q[3], q[4]); if (k !== null) pts.push([q[5], q[6] + k * (q[2] ? q[2] : q[3]) * 1]); } return fitLine(pts); };
+  const { x, y, w: rw, h: rh } = rect, Lh = Math.round(band * rh), Lw = Math.round(band * rw), N = 14;
+  // [centre x, centre y, inward dx, inward dy, half-length, along, across-centre]
+  const top = side(N, t => [x + t * rw, y, 0, 1, Lh, x + t * rw, y]);
+  const bot = side(N, t => [x + t * rw, y + rh, 0, -1, Lh, x + t * rw, y + rh]);
+  const lef = side(N, t => [x, y + t * rh, 1, 0, Lw, y + t * rh, x]);
+  const rig = side(N, t => [x + rw, y + t * rh, -1, 0, Lw, y + t * rh, x + rw]);
+  if (!top || !bot || !lef || !rig) return null;
+  const corner = (H, V) => { const X = (V.m * H.b + V.b) / (1 - V.m * H.m); return [X, H.m * X + H.b]; };
+  const q = [corner(top, lef), corner(top, rig), corner(bot, rig), corner(bot, lef)];
+  const want = [[x, y], [x + rw, y], [x + rw, y + rh], [x, y + rh]];
+  for (let i = 0; i < 4; i++) if (!isFinite(q[i][0]) || Math.abs(q[i][0] - want[i][0]) > rw * 0.2 || Math.abs(q[i][1] - want[i][1]) > rh * 0.2) return null;
+  return q;
+}
+function warpQuad(p, w, h, q, dw, dh) {
+  const [[x0, y0], [x1, y1], [x2, y2], [x3, y3]] = q;
+  const dx1 = x1 - x2, dx2 = x3 - x2, dx3 = x0 - x1 + x2 - x3, dy1 = y1 - y2, dy2 = y3 - y2, dy3 = y0 - y1 + y2 - y3;
+  const den = dx1 * dy2 - dx2 * dy1 || 1e-9, g = (dx3 * dy2 - dx2 * dy3) / den, hh = (dx1 * dy3 - dx3 * dy1) / den;
+  const a = x1 - x0 + g * x1, b = x3 - x0 + hh * x3, d = y1 - y0 + g * y1, e = y3 - y0 + hh * y3;
+  const out = new Uint8ClampedArray(dw * dh * 4);
+  for (let j = 0; j < dh; j++) {
+    const t = j / (dh - 1);
+    for (let i = 0; i < dw; i++) {
+      const s = i / (dw - 1), k = g * s + hh * t + 1, X = (a * s + b * t + x0) / k, Y = (d * s + e * t + y0) / k;
+      const fx = Math.max(0, Math.min(w - 1.001, X)), fy = Math.max(0, Math.min(h - 1.001, Y)), ix = fx | 0, iy = fy | 0, ax = fx - ix, ay = fy - iy;
+      const o = (j * dw + i) * 4, p00 = (iy * w + ix) * 4, p10 = p00 + 4, p01 = p00 + w * 4, p11 = p01 + 4;
+      for (let c = 0; c < 4; c++) out[o + c] = (p[p00 + c] * (1 - ax) + p[p10 + c] * ax) * (1 - ay) + (p[p01 + c] * (1 - ax) + p[p11 + c] * ax) * ay;
+    }
+  }
+  return out;
+}
+
 if (typeof module !== 'undefined') {
-  module.exports = { ART_W, ART_H, ART_DIM, describeCard, artIndex, matchArt, editDistance, nameScore, rankByName, imageAlternates, preferredImage, splitQuery,  topPrice, topCards, cleanDigits, parseNumber, numberVariants, bareNumber, nameWords, variantName, fromTcgdex, fromPtcg,
+  module.exports = { scoreArt, findQuad, warpQuad, fitLine, ART_W, ART_H, ART_DIM, describeCard, artIndex, matchArt, editDistance, nameScore, rankByName, imageAlternates, preferredImage, splitQuery,  topPrice, topCards, cleanDigits, parseNumber, numberVariants, bareNumber, nameWords, variantName, fromTcgdex, fromPtcg,
     mergeCards, matchNumber, matchName, ptcgQuery, cardKey, regionFromLangs, cmList, condValue, unitValue, qtyOf, condOf, toCsv,
     parseSetCodes, narrowBySet, adaptiveBinarize, sharpness, tallyVote, parseSlabLabel, narrowBySetName };
 }
@@ -524,6 +596,7 @@ if (typeof document !== 'undefined') {
       if (view === 'home') renderHome();
       if (view === 'collection') renderCol();
       if (view === 'recents') renderRecents();
+      if (view === 'settings') renderLog();
     }
     window.scrollTo(0, 0);
     document.querySelectorAll('.tabview').forEach(v => { v.scrollTop = 0; });
@@ -761,7 +834,7 @@ if (typeof document !== 'undefined') {
     try {
       stream = await navigator.mediaDevices.getUserMedia({
         audio: false,
-        video: { facingMode: { ideal: 'environment' }, width: { ideal: 2560 }, height: { ideal: 1440 } }
+        video: { facingMode: { ideal: 'environment' }, width: { ideal: 3840 }, height: { ideal: 2160 } }
       });
     } catch (e) {
       camStatus('Camera access was blocked.', 'Allow camera access for this site in your browser settings, then try again.', false);
@@ -884,17 +957,72 @@ if (typeof document !== 'undefined') {
     } catch (e) { console.warn(e); }
     if (scanning) loopTimer = setTimeout(loop, 120);
   }
+  // ---- Scan log: what each snapshot read and how it went, kept on this phone so failures can be diagnosed ----
+  const LOGKEY = 'cs_scanlog';
+  let scanLog = [], rec = null, lastRec = null;
+  try { scanLog = JSON.parse(localStorage.getItem(LOGKEY) || '[]'); } catch (e) {}
+  function saveLog() {
+    scanLog = scanLog.slice(0, 10);
+    try { localStorage.setItem(LOGKEY, JSON.stringify(scanLog)); } catch (e) { try { scanLog.forEach(x => { x.th = ''; x.fl = ''; }); localStorage.setItem(LOGKEY, JSON.stringify(scanLog)); } catch (x) {} }
+  }
+  function mark(out) { if (lastRec) { lastRec.out = out; saveLog(); } }
+  function thumb(c, sx, sy, sw, sh, w) {
+    try {
+      const t = document.createElement('canvas'); t.width = w; t.height = Math.max(1, Math.round(w * sh / sw));
+      t.getContext('2d').drawImage(c, sx, sy, sw, sh, 0, 0, t.width, t.height);
+      return t.toDataURL('image/jpeg', 0.55);
+    } catch (e) { return ''; }
+  }
+  function renderLog() {
+    const box = $('#scanLog'); if (!box) return;
+    $('#scanLogEmpty').hidden = scanLog.length > 0;
+    box.innerHTML = scanLog.map(x => `<div class="logrow">
+      <div class="logimgs">${x.th ? `<img src="${esc(x.th)}" alt="">` : ''}${x.fl ? `<img src="${esc(x.fl)}" alt="">` : ''}</div>
+      <div class="logtxt"><b>${esc(x.method || 'nothing')}</b> · ${esc(x.out || 'no answer yet')} · ${((x.ms || 0) / 1000).toFixed(1)}s<br>
+      <span class="dim">${x.deskew ? 'straightened' : 'not straightened'} · number: ${esc(x.num || '—')} · name: ${esc((x.words || []).join(' ') || '—')}</span><br>
+      <span class="dim">artwork: ${esc((x.art || []).join(' | ') || '—')}</span><br>
+      <span class="dim">offered: ${esc((x.shown || []).join(' | ') || '—')}</span></div></div>`).join('');
+  }
+  $('#clearLog') && $('#clearLog').addEventListener('click', () => { scanLog = []; saveLog(); renderLog(); });
+
+  // Pull the card flat: find its four corners in the snapshot and stretch them to an upright rectangle (null if the edges can't be found).
+  function deskewSnap(snap, r) {
+    const s = 700 / (1.25 * r.w), ww = 700, wh = Math.round(1.25 * r.h * s), ox = r.x - 0.125 * r.w, oy = r.y - 0.125 * r.h;
+    const work = document.createElement('canvas'); work.width = ww; work.height = wh;
+    const wctx = work.getContext('2d', { willReadFrequently: true });
+    wctx.drawImage(snap, ox, oy, 1.25 * r.w, 1.25 * r.h, 0, 0, ww, wh);
+    const q = findQuad(wctx.getImageData(0, 0, ww, wh).data, ww, wh, { x: ww * 0.1, y: wh * 0.1, w: ww * 0.8, h: wh * 0.8 });
+    if (!q) return null;
+    const src = q.map(([u, v]) => [ox + u / s, oy + v / s]);
+    const bx = Math.max(0, Math.floor(Math.min(...src.map(p => p[0]))) - 2), by = Math.max(0, Math.floor(Math.min(...src.map(p => p[1]))) - 2);
+    const bx2 = Math.min(snap.width, Math.ceil(Math.max(...src.map(p => p[0]))) + 2), by2 = Math.min(snap.height, Math.ceil(Math.max(...src.map(p => p[1]))) + 2);
+    const bw = bx2 - bx, bh = by2 - by; if (bw < 200 || bh < 280) return null;
+    const img = snap.getContext('2d').getImageData(bx, by, bw, bh);
+    const local = src.map(([x, y]) => [x - bx, y - by]), len = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+    const dh = Math.min(1400, Math.round(Math.max(len(src[0], src[3]), len(src[1], src[2])))), dw = Math.round(dh * 63 / 88);
+    if (dh < 400) return null;
+    const flat = document.createElement('canvas'); flat.width = dw; flat.height = dh;
+    flat.getContext('2d').putImageData(new ImageData(warpQuad(img.data, bw, bh, local, dw, dh), dw, dh), 0, 0);
+    return { canvas: flat, rect: { x: 0, y: 0, w: dw, h: dh } };
+  }
+
   // Freeze a picture of the card, then read it every way we can: number, artwork, name.
   async function analyseSnap(manual) {
     setGuide('snapped');
-    const snap = await takeBestSnap(); if (!snap) return;
-    snapEl = snap;
+    const t0 = Date.now(), orig = await takeBestSnap(); if (!orig) return;
+    const r0 = guideInVideo();
+    let flat = null;
+    try { flat = r0 ? deskewSnap(orig, r0) : null; } catch (e) { console.warn(e); }
+    snapShow = orig; snapEl = flat ? flat.canvas : orig; flatR = flat ? flat.rect : null;
+    rec = { t: t0, deskew: !!flat, th: r0 ? thumb(orig, Math.max(0, r0.x), Math.max(0, r0.y), r0.w, r0.h, 110) : '', fl: flat ? thumb(flat.canvas, 0, 0, flat.canvas.width, flat.canvas.height, 110) : '' };
+    scanLog.unshift(rec); lastRec = rec;
     try {
       freezeFrame(); setGuide('snapped'); setSteps(1);
-      camStatus('Got it — reading…', 'Snapshot taken');
+      camStatus('Got it — reading…', flat ? 'Card straightened' : 'Snapshot taken');
       let res = null;
       try { res = await readFrame(true); } catch (e) { console.warn(e); }
       if (!scanning) return;
+      if (res) rec.num = res.slab ? 'slab ' + [res.slab.grader, res.slab.grade].filter(Boolean).join(' ') : (res.ni.total ? `${res.ni.num}/${res.ni.total}` : res.ni.num);
       if (res && (await (res.slab ? handleSlab(res, true) : handleRead(res, true)))) return;
       if (!scanning) return;
       camStatus('Matching the artwork…', 'Comparing with every card');
@@ -902,13 +1030,18 @@ if (typeof document !== 'undefined') {
       if (!scanning) return;
       camStatus('Reading the name…', '');
       if (await nameGuess()) return;
-    } finally { snapEl = null; }
+    } finally {
+      snapEl = null; flatR = null; snapShow = null;
+      if (rec) { rec.ms = Date.now() - t0; if (!rec.method) { rec.method = 'nothing found'; rec.out = 'failed'; } saveLog(); rec = null; }
+    }
     if (!scanning) return;
     $('#freeze').hidden = true; setGuide('searching'); setSteps(0); prevLook = null; steadyN = 0; coolUntil = Date.now() + 2200;
     camStatus('Couldn’t read that one', 'Move a little, add light, avoid glare — I’ll try again, or tap “Type it in”');
   }
 
+  let flatR = null, snapShow = null;
   function guideInVideo() {
+    if (snapEl && flatR) return flatR;   // reading a straightened card: the whole picture is the card
     const v = $('#video'), vw = v.videoWidth, vh = v.videoHeight;
     if (!vw || !vh) return null;
     const c = v.getBoundingClientRect(), g = $('#guide').getBoundingClientRect();
@@ -1088,6 +1221,7 @@ if (typeof document !== 'undefined') {
       cards = await lookup(null, words, scanLang());
       if (!cards.length && words[0].length >= 5) cards = await lookup(null, [words[0].slice(0, 4)], scanLang());   // a misread letter: search the start of the name
     } catch (e) { return false; }
+    if (rec) rec.words = words;
     cards = rankByName(cards, words).slice(0, 6);
     if (!scanning || !cards.length) return false;
     await present(cards, `“${words.join(' ')}”`, 'Best guess from the name');
@@ -1100,7 +1234,7 @@ if (typeof document !== 'undefined') {
     try {
       const meta = await (await fetch('data/art/meta.json', { cache: 'no-cache' })).json();
       const bin = await (await fetch('data/art/index.bin?v=' + meta.v)).arrayBuffer();
-      if (meta.dim === ART_DIM && bin.byteLength === meta.cards.length * ART_DIM) art = { meta, idx: artIndex(new Int8Array(bin)) };
+      if (meta.dim === ART_DIM && bin.byteLength === meta.cards.length * ART_DIM) { art = { meta, idx: artIndex(new Int8Array(bin)), byId: new Map() }; meta.cards.forEach((c, i) => art.byId.set(c[0], i)); }
     } catch (e) { /* offline or not built yet: text reading still works */ }
     artLoading = false;
   }
@@ -1117,6 +1251,18 @@ if (typeof document !== 'undefined') {
   }
   // Combine every clue from the snapshot: the artwork (top 40 look-alikes), the name read along the top, and the number if it
   // was read but matched nothing. A card that fits several clues beats one that only looks similar, so the list stays short and right.
+  // Several cards share this number (different sets): put the one whose artwork looks most like the snapshot first, and drop the rest when it is clearly the one.
+  function artSort(cards) {
+    if (!art || !cards || cards.length < 2) return cards;
+    const r = guideInVideo(); if (!r) return cards;
+    const descs = describeFrame(r);
+    const sc = cards.map(c => { const ref = (c.refs || []).find(x => x.src === 'ptcg'), i = ref ? art.byId.get(ref.id) : undefined; return { c, s: i === undefined ? null : scoreArt(art.idx, descs, i) }; });
+    if (sc.filter(x => x.s !== null).length < 2) return cards;
+    sc.sort((a, b) => (b.s === null ? -0.1 : b.s) - (a.s === null ? -0.1 : a.s));
+    if (rec) rec.art = sc.slice(0, 3).map(x => `${x.c.name} ${x.c.setName || ''} ${x.s === null ? '?' : x.s.toFixed(2)}`);
+    if (sc[0].s !== null && sc[0].s >= 0.7 && sc[1].s !== null && sc[0].s - sc[1].s >= 0.12) return [sc[0].c];
+    return sc.map(x => x.c);
+  }
   async function fuseGuess(res) {
     if (!art) return false;
     const r = guideInVideo(); if (!r) return false;
@@ -1124,6 +1270,7 @@ if (typeof document !== 'undefined') {
     if (!top.length) return false;
     let words = [];
     try { words = await readName(r); } catch (e) {}
+    if (rec) rec.words = words;
     const ni = res && res.ni && res.ni.num ? res.ni : null;
     const ranked = top.map(x => {
       const e = art.meta.cards[x.i], ns = words.length ? nameScore(e[1], words) : 0;
@@ -1131,6 +1278,7 @@ if (typeof document !== 'undefined') {
       return { e, art: x.score, ns, total: x.score + 0.6 * ns + 0.4 * numHit };
     }).sort((a, b) => b.total - a.total);
     const best = ranked[0], evidence = words.length || ni;
+    if (rec) rec.art = ranked.slice(0, 3).map(x => `${x.e[1]} ${x.art.toFixed(2)}`);
     if (evidence ? (best.ns < 0.6 && !(ni && bareNumber(best.e[2]) === bareNumber(ni.num)) && best.art < 0.7) : best.art < 0.5) return false;
     const pool = ranked.filter(x => x.total >= best.total - (evidence ? 0.12 : 0.04) && (!words.length || x.ns >= 0.6 || x.art >= 0.8)).slice(0, 4);
     camStatus('Matching…', pool[0].e[1]);
@@ -1171,6 +1319,7 @@ if (typeof document !== 'undefined') {
     if (!scanning) return;
     if (!cards.length) { setGuide('searching'); setSteps(0); camStatus('No match yet', `Read #${label} — keep the card steady in the box`); return; }
 
+    cards = artSort(cards);
     await present(cards, `#${label}`, force ? 'Matched' : 'Matched by number');
     return true;
   }
@@ -1200,6 +1349,7 @@ if (typeof document !== 'undefined') {
   }
 
   async function present(cards, what, how = 'Matched by number') {
+    if (rec) { rec.method = how; rec.shown = cards.map(c => `${c.name} ${c.setName || ''} #${c.number || ''}`.trim()).slice(0, 6); }
     scanning = false; clearTimeout(loopTimer);
     freezeFrame();
     setGuide('found'); $('#camType').hidden = true; $('#camShot').hidden = true;
@@ -1210,7 +1360,7 @@ if (typeof document !== 'undefined') {
       showFound(cards[0], how);
     } else {
       camStatus('Which one is yours?', `${cards.length} cards match ${what}`, false);
-      renderPicker($('#camPicker'), cards, c => { closeCamera(); showResult(c, undefined, true); });
+      renderPicker($('#camPicker'), cards, c => { mark('picked ' + c.name); closeCamera(); showResult(c, undefined, true); });
       const no = document.createElement('button');   // appended (not re-rendered) so the pictures above don't reload and flicker
       no.type = 'button'; no.id = 'camPickNo'; no.className = 'pickno'; no.textContent = 'None of these — keep scanning';
       $('#camPicker').appendChild(no);
@@ -1239,7 +1389,7 @@ if (typeof document !== 'undefined') {
   }
 
   function freezeFrame() {
-    const v = SRC(), f = $('#freeze');
+    const v = snapShow || SRC(), f = $('#freeze');
     if (!srcW(v)) return;
     f.width = srcW(v); f.height = srcH(v);
     f.getContext('2d').drawImage(v, 0, 0);
@@ -1798,9 +1948,9 @@ if (typeof document !== 'undefined') {
   paintTheme();
 
   /* ---------- Wiring ---------- */
-  $('#fSee').addEventListener('click', () => { const c = foundCard; if (!c) return; closeCamera(); showResult(c, undefined, true); });
-  $('#fNot').addEventListener('click', resumeScan);
-  $('#camPicker').addEventListener('click', e => { if (e.target.closest && e.target.closest('#camPickNo')) resumeScan(); });
+  $('#fSee').addEventListener('click', () => { const c = foundCard; if (!c) return; mark('accepted'); closeCamera(); showResult(c, undefined, true); });
+  $('#fNot').addEventListener('click', () => { mark('wrong'); resumeScan(); });
+  $('#camPicker').addEventListener('click', e => { if (e.target.closest && e.target.closest('#camPickNo')) { mark('wrong'); resumeScan(); } });
   $('#rCond').addEventListener('click', e => { const b = e.target.closest('button[data-c]'); if (!b) return; rCond = b.dataset.c; paintYours(); });
   $('#rLess').addEventListener('click', () => { rQty = Math.max(1, rQty - 1); paintYours(); });
   $('#rMore').addEventListener('click', () => { rQty = Math.min(999, rQty + 1); paintYours(); });

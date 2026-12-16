@@ -272,3 +272,20 @@ test('describeCard + matchArt find the same picture even when brighter, and not 
   assert.equal(r[0].i, 1);
   assert.ok(r[0].score > r[1].score);
 });
+
+test('findQuad + warpQuad straighten a tilted card', () => {
+  const W = 700, H = 980, p = new Uint8ClampedArray(W * H * 4), cx = 350, cy = 490, cw = 400, ch = 560, ang = 3.5 * Math.PI / 180;
+  const corners = [[-cw / 2, -ch / 2], [cw / 2, -ch / 2], [cw / 2, ch / 2], [-cw / 2, ch / 2]].map(([x, y]) => [cx + x * Math.cos(ang) - y * Math.sin(ang), cy + x * Math.sin(ang) + y * Math.cos(ang)]);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const dx = x - cx, dy = y - cy, u = dx * Math.cos(ang) + dy * Math.sin(ang), v = -dx * Math.sin(ang) + dy * Math.cos(ang), o = (y * W + x) * 4;
+    const inside = Math.abs(u) <= cw / 2 && Math.abs(v) <= ch / 2, art = Math.abs(u) < cw / 2 - 30 && Math.abs(v) < ch / 2 - 30;
+    [p[o], p[o + 1], p[o + 2]] = inside ? (art ? [40, 90, 200] : [230, 200, 60]) : [35, 35, 38]; p[o + 3] = 255;
+  }
+  const q = A.findQuad(p, W, H, { x: 150, y: 210, w: 400, h: 560 });
+  assert.ok(q, 'found a quad');
+  q.forEach((pt, i) => { assert.ok(Math.abs(pt[0] - corners[i][0]) < 3 && Math.abs(pt[1] - corners[i][1]) < 3, `corner ${i}: ${pt} vs ${corners[i]}`); });
+  const dw = 300, dh = 420, f = A.warpQuad(p, W, H, q, dw, dh), at = (x, y) => (y * dw + x) * 4;
+  assert.deepEqual([...f.slice(at(3, 3), at(3, 3) + 3)], [230, 200, 60]);          // border colour right at the corner: nothing of the background
+  assert.deepEqual([...f.slice(at(dw >> 1, dh >> 1), at(dw >> 1, dh >> 1) + 3)], [40, 90, 200]);
+  assert.equal(A.findQuad(new Uint8ClampedArray(W * H * 4).fill(120), W, H, { x: 150, y: 210, w: 400, h: 560 }), null);   // nothing there
+});
