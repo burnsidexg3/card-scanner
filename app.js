@@ -804,20 +804,71 @@ if (typeof document !== 'undefined') {
     $('#video').srcObject = null; $('#video').classList.remove('live');
   }
 
+  // Scanning works from a still picture: watch for the card lining up and holding steady, take a snapshot, freeze it,
+  // and do all the reading on that picture, so nobody has to hold the card while the camera focuses.
+  let snapEl = null, steadyN = 0, prevLook = null, coolUntil = 0;
+  const SRC = () => snapEl || $('#video');
+  const srcW = v => v.videoWidth || v.width, srcH = v => v.videoHeight || v.height;
+  function takeSnap() {
+    const v = $('#video'); if (!v.videoWidth) return null;
+    const c = document.createElement('canvas'); c.width = v.videoWidth; c.height = v.videoHeight;
+    c.getContext('2d').drawImage(v, 0, 0);
+    return c;
+  }
+  // Cheap look at the guide box in the live video: is a card in it, is it holding still, and is the picture sharp?
+  function lookAtGuide() {
+    const r = guideInVideo(); if (!r) return null;
+    const v = $('#video'), w = 64, h = 88, c = lookAtGuide.c || (lookAtGuide.c = document.createElement('canvas'));
+    c.width = w; c.height = h;
+    const ctx = c.getContext('2d', { willReadFrequently: true });
+    ctx.drawImage(v, r.x, r.y, r.w, r.h, 0, 0, w, h);
+    const p = ctx.getImageData(0, 0, w, h).data, g = new Uint8Array(w * h);
+    let m = 0; for (let i = 0; i < g.length; i++) { g[i] = 0.299 * p[i * 4] + 0.587 * p[i * 4 + 1] + 0.114 * p[i * 4 + 2]; m += g[i]; }
+    m /= g.length; let sd = 0; for (let i = 0; i < g.length; i++) sd += (g[i] - m) * (g[i] - m); sd = Math.sqrt(sd / g.length);
+    let diff = 99;
+    if (prevLook) { diff = 0; for (let i = 0; i < g.length; i++) diff += Math.abs(g[i] - prevLook[i]); diff /= g.length; }
+    prevLook = g;
+    return { sd, diff, sharp: sharpness(g, w, h) };
+  }
   async function loop() {
     if (!scanning) return;
     try {
-      const force = forceRead; forceRead = false;
-      const r = await readFrame(force);
-      if (scanning) {
-        if (r) await (r.slab ? handleSlab(r, force) : handleRead(r, force));
-        else if (force) { if (!(await artGuess()) && !(await nameGuess())) camStatus('Still can’t read the number', 'Try more light, less glare, a steadier hand — or tap “Type it in”'); }
-        else if (art && Date.now() - startedAt > 2500 && Date.now() - artTryAt > 700 && (artTryAt = Date.now()) && await artGuess()) { /* showing the picture match */ }
-        else if (Date.now() - startedAt > 8000 && Date.now() - nameTryAt > 4000 && (nameTryAt = Date.now()) && await nameGuess()) { /* showing guesses */ }
-        else if (Date.now() - startedAt > 12000) camStatus('Can’t read the number yet', 'Move closer so the card fills the box, add light, avoid glare — or tap “Read now” or “Type it in”');
+      if (forceRead) { forceRead = false; await analyseSnap(true); }
+      else if (Date.now() >= coolUntil) {
+        const lk = lookAtGuide();
+        if (lk) {
+          bestSharp = Math.max(lk.sharp, bestSharp * 0.98);
+          const detail = lk.sd > 22, still = lk.diff < 5, sharp = lk.sharp >= bestSharp * 0.75;
+          if (!detail) { steadyN = 0; setGuide('searching'); camStatus('Line up the card', 'Fit it inside the box'); }
+          else if (!still || !sharp) { steadyN = 0; setGuide('reading'); camStatus(still ? 'Focusing…' : 'Hold it still a moment', 'Taking a picture automatically'); }
+          else if (++steadyN >= 3) { steadyN = 0; await analyseSnap(false); }
+          else { setGuide('reading'); camStatus('Hold it…', 'Taking a picture'); }
+        }
       }
     } catch (e) { console.warn(e); }
     if (scanning) loopTimer = setTimeout(loop, 120);
+  }
+  // Freeze a picture of the card, then read it every way we can: number, artwork, name.
+  async function analyseSnap(manual) {
+    const snap = takeSnap(); if (!snap) return;
+    snapEl = snap;
+    try {
+      freezeFrame(); setGuide('reading'); setSteps(1);
+      camStatus('Got it — reading…', 'You can relax now');
+      let res = null;
+      try { res = await readFrame(true); } catch (e) { console.warn(e); }
+      if (!scanning) return;
+      if (res && (await (res.slab ? handleSlab(res, true) : handleRead(res, true)))) return;
+      if (!scanning) return;
+      camStatus('Matching the artwork…', 'Comparing with every card');
+      if (await artGuess(true)) return;
+      if (!scanning) return;
+      camStatus('Reading the name…', '');
+      if (await nameGuess()) return;
+    } finally { snapEl = null; }
+    if (!scanning) return;
+    $('#freeze').hidden = true; setGuide('searching'); setSteps(0); prevLook = null; steadyN = 0; coolUntil = Date.now() + 2200;
+    camStatus('Couldn’t read that one', 'Move a little, add light, avoid glare — I’ll try again, or tap “Type it in”');
   }
 
   function guideInVideo() {
@@ -832,9 +883,9 @@ if (typeof document !== 'undefined') {
   // Crop part of the card (fractions of the guide box), enlarge, grayscale and clean up.
   // mode 'stretch' = stretch the contrast; 'adaptive' = local-contrast black/white (copes with glare and uneven light).
   function grab(r, fx, fy, fw, fh, targetW, mode = 'stretch') {
-    const v = $('#video');
+    const v = SRC();
     const sx = Math.max(0, r.x + fx * r.w), sy = Math.max(0, r.y + fy * r.h);
-    const sw = Math.min(v.videoWidth - sx, fw * r.w), sh = Math.min(v.videoHeight - sy, fh * r.h);
+    const sw = Math.min(srcW(v) - sx, fw * r.w), sh = Math.min(srcH(v) - sy, fh * r.h);
     const k = Math.max(1, Math.min(4, targetW / sw));
     const c = document.createElement('canvas');
     c.width = Math.max(1, Math.round(sw * k)); c.height = Math.max(1, Math.round(sh * k));
@@ -1018,16 +1069,16 @@ if (typeof document !== 'undefined') {
   }
   // The card is described a few times with slightly different crops, because the card never sits exactly in the box.
   function describeFrame(r) {
-    const v = $('#video'), c = document.createElement('canvas'); c.width = ART_W; c.height = ART_H;
+    const v = SRC(), c = document.createElement('canvas'); c.width = ART_W; c.height = ART_H;
     const ctx = c.getContext('2d', { willReadFrequently: true }), out = [];
     for (const [z, dx, dy] of [[1, 0, 0], [0.94, 0, 0], [0.88, 0, 0], [0.94, -0.03, 0], [0.94, 0.03, 0], [0.94, 0, -0.03], [0.94, 0, 0.03]]) {
       const w = r.w * z, h = r.h * z, sx = r.x + (r.w - w) / 2 + dx * r.w, sy = r.y + (r.h - h) / 2 + dy * r.h;
-      ctx.drawImage(v, Math.max(0, sx), Math.max(0, sy), Math.min(v.videoWidth - Math.max(0, sx), w), Math.min(v.videoHeight - Math.max(0, sy), h), 0, 0, ART_W, ART_H);
+      ctx.drawImage(v, Math.max(0, sx), Math.max(0, sy), Math.min(srcW(v) - Math.max(0, sx), w), Math.min(srcH(v) - Math.max(0, sy), h), 0, 0, ART_W, ART_H);
       out.push(describeCard(ctx.getImageData(0, 0, ART_W, ART_H).data));
     }
     return out;
   }
-  async function artGuess() {
+  async function artGuess(still = false) {
     if (!art) return false;
     const r = guideInVideo(); if (!r) return false;
     const top = matchArt(art.idx, describeFrame(r), 6), a = top[0], b = top[1];
@@ -1035,7 +1086,7 @@ if (typeof document !== 'undefined') {
     const ok = a.score >= 0.55 && (a.score - (b ? b.score : 0) >= 0.03 || a.score >= 0.8);
     artVotes = artVotes.filter(x => Date.now() - x.t < 4000);
     if (ok) artVotes.push({ i: a.i, t: Date.now() }); else { artVotes = []; return false; }
-    if (artVotes.filter(x => x.i === a.i).length < 2) { camStatus('Looking at the artwork…', 'hold steady'); return false; }
+    if (!still && artVotes.filter(x => x.i === a.i).length < 2) { camStatus('Looking at the artwork…', 'hold steady'); return false; }
     camStatus('Matching the artwork…', art.meta.cards[a.i][1]);
     const names = [...new Set(top.filter(x => x.score >= a.score - 0.06).map(x => art.meta.cards[x.i]))];
     let cards = [];
@@ -1075,7 +1126,8 @@ if (typeof document !== 'undefined') {
     if (!scanning) return;
     if (!cards.length) { setGuide('searching'); setSteps(0); camStatus('No match yet', `Read #${label} — keep the card steady in the box`); return; }
 
-    return present(cards, `#${label}`, force ? 'Matched' : 'Matched by number');
+    await present(cards, `#${label}`, force ? 'Matched' : 'Matched by number');
+    return true;
   }
 
   async function handleSlab({ slab, r }, force) {
@@ -1098,7 +1150,8 @@ if (typeof document !== 'undefined') {
     if (!scanning) return;
     if (!cards.length) { setGuide('searching'); camStatus('No match yet', `Read ${what} — try “Read now” or “Type it in”`); return; }
     const graded = [slab.grader, slab.grade].filter(Boolean).join(' ');
-    return present(cards.map(c => ({ ...c, graded })), what, 'Matched from the slab label');
+    await present(cards.map(c => ({ ...c, graded })), what, 'Matched from the slab label');
+    return true;
   }
 
   async function present(cards, what, how = 'Matched by number') {
@@ -1137,13 +1190,13 @@ if (typeof document !== 'undefined') {
     foundCard = null; camMode(false); $('#freeze').hidden = true; $('#camPicker').innerHTML = ''; $('#camera').classList.remove('picking');
     $('#camType').hidden = false; $('#camShot').hidden = false;
     setGuide('searching'); setSteps(0); camStatus('Fit the card inside the box', 'Looking for the card number…');
-    if (stream) { scanning = true; votes = []; artVotes = []; forceRead = false; startedAt = Date.now(); nameTryAt = Date.now(); loadArt(); loop(); }
+    if (stream) { scanning = true; votes = []; artVotes = []; forceRead = false; startedAt = Date.now(); nameTryAt = Date.now(); steadyN = 0; prevLook = null; coolUntil = Date.now() + 600; loadArt(); loop(); }
   }
 
   function freezeFrame() {
-    const v = $('#video'), f = $('#freeze');
-    if (!v.videoWidth) return;
-    f.width = v.videoWidth; f.height = v.videoHeight;
+    const v = SRC(), f = $('#freeze');
+    if (!srcW(v)) return;
+    f.width = srcW(v); f.height = srcH(v);
     f.getContext('2d').drawImage(v, 0, 0);
     f.hidden = false;
   }
