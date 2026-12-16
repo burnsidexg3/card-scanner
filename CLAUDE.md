@@ -1,0 +1,42 @@
+# CLAUDE.md — Cardside
+
+Context for Claude Code sessions working on this repo. Read this first.
+
+## What this is
+**Cardside — Value Finding Card Scanner.** A Pokémon card scanner web app: point the phone camera at a card, it reads the card and shows the market price. Live at **https://cardside.app**.
+
+- Plain static PWA: `index.html`, `style.css`, `app.js`, `sw.js`, `manifest.webmanifest`, icons. **No build step, no server, no account, no API keys.**
+- Hosted on **Cloudflare Pages**, which auto-deploys every push to `main`. `version.txt` is a deploy marker: check `https://cardside.app/version.txt` to confirm a deploy went live. `_headers` sets security headers and `no-cache` on `sw.js`.
+- The owner (burnsidexg3) mostly works from a phone and is not a developer: explain changes in plain words, and send screenshots when the look changes.
+
+## How it works
+- **Camera + reading:** live camera with a card-shaped guide box. Auto-snapshot once the card lines up and is sharp, straighten the card, then read the number/name with **Tesseract.js** (loaded from a CDN, runs on the phone). If the number can't be read, guess from the name and show tappable matches.
+- **Picture matching:** `data/art/index.bin` + `meta.json` is an artwork index built by `scripts/build-index.js`; `app.js` compares the photo against it and combines art + name + number clues.
+- **Prices:** pokemontcg.io (TCGplayer, USD) and TCGdex (Cardmarket, EUR), merged; one fills in when the other is down. Region (US/EU) picked from browser language, switchable in Settings.
+- **Top 10 / Explore:** `data/top/` and `data/sets.json`, built daily by `scripts/build-top.js`. `/data` is cached network-first.
+- **Storage (localStorage, all on the device):**
+  - `card-scanner-collection-v1`: the collection (condition, quantity, `graded`, `prevPrice`/`prevChecked` for the "since last update" change)
+  - `card-scanner-recent`: recent scans (duplicates removed by ref id or name + number + language)
+  - `card-scanner-theme` (dark/light/auto), `card-scanner-region` (us/eu), `cs_scanlog` (scan log in Settings), plus short-lived price/set caches
+  - **Never rename these keys** without a migration: people's saved collections live there.
+- **UI (v2 design):** tabs Home / Explore / Collection / Settings, with the scan button in the middle of the tab bar; Camera and Result are full screens. Dark by default. Home has the scan hero at the top, then collection value with change, most valuable card + Top 10, and recent scans.
+
+## GitHub Actions (they push to `main` too)
+- `refresh-top.yml`: daily, commits "Refresh top cards data".
+- `build-art-index.yml`: weekly, rebuilds the artwork index and runs `scripts/art-selftest.js`.
+- `embed-experiment.yml`: manual-only accuracy experiment (AI image embeddings). Not part of the app.
+
+## Rules for every change
+1. **Before pushing, always** `git fetch origin main && git rebase origin/main`. The bots and other sessions push often, so a push without this gets rejected.
+2. **Bump `VERSION` in `sw.js`** (e.g. `v34` → `v35`) on every release that changes app files, or phones keep the old cached version. Add any new app file to the shell list in `sw.js`.
+3. **Run the tests:** `node --test tests/app.test.js` (run the file directly: `node --test tests/` gives a false failure). All must pass.
+4. Check the real flow in a headless browser when the UI or scanning changes (Playwright + Chrome, serve with `python3 -m http.server 8765`, fake camera via Chrome flags, mock the price APIs and the Tesseract CDN).
+5. Keep it static and free: no backend, no paid APIs, no keys in the repo.
+6. Keep the README in sync with user-facing changes.
+
+## Design
+The design canvas lives in the owner's Claude artifacts ("v2 · Modern" page = current design; "v1 · Ruby & black" = older). Logo is "Scan Frame" (the app icons). Name: **Cardside**, subtitle **Value Finding Card Scanner**.
+
+## Open / next
+- **Affiliate links (planned, not built):** eBay Partner Network (add `campid` tracking to eBay links) and TCGplayer via Impact (wrap TCGplayer links in the Impact link and point them straight at TCGplayer, not pokemontcg.io redirects). Put both IDs in one config spot, tag each link with the screen it was tapped from, add a short affiliate disclosure above the "buy/sold" links, and add a privacy page. Waiting on the owner to sign up and send the IDs.
+- Ads were discussed as a later step.
