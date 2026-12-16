@@ -391,3 +391,10 @@ svg{flex:none}
 #camera.picking .camfloat{overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;justify-content:flex-start}
 #camera.picking .camfloat>*{flex:none}
 #camera.picking .picker.dark{padding-bottom:8px}
+
+/* snapshot taken: teal glow around the box while it reads */
+.guide.snapped,.guide.found{box-shadow:0 0 0 200vmax rgba(0,0,0,.5),0 0 28px 6px rgba(45,212,191,.75),inset 0 0 22px 2px rgba(45,212,191,.45)}
+.guide.snapped .c,.guide.found .c{border-color:#2dd4bf}
+.guide.snapped .sweep{opacity:1;background:#2dd4bf;box-shadow:0 0 16px 2px rgba(45,212,191,.7)}
+.guide.snapped{animation:snapflash .35s ease-out}
+@keyframes snapflash{from{box-shadow:0 0 0 200vmax rgba(255,255,255,.55),0 0 40px 10px rgba(45,212,191,.9)}}

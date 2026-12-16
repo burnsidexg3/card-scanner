@@ -838,11 +838,9 @@ if (typeof document !== 'undefined') {
         const lk = lookAtGuide();
         if (lk) {
           bestSharp = Math.max(lk.sharp, bestSharp * 0.98);
-          const detail = lk.sd > 22, still = lk.diff < 5, sharp = lk.sharp >= bestSharp * 0.75;
-          if (!detail) { steadyN = 0; setGuide('searching'); camStatus('Line up the card', 'Fit it inside the box'); }
-          else if (!still || !sharp) { steadyN = 0; setGuide('reading'); camStatus(still ? 'Focusing…' : 'Hold it still a moment', 'Taking a picture automatically'); }
-          else if (++steadyN >= 3) { steadyN = 0; await analyseSnap(false); }
-          else { setGuide('reading'); camStatus('Hold it…', 'Taking a picture'); }
+          // As soon as a card fills the box, take the picture: no holding still, no waiting for focus.
+          if (lk.sd <= 22) { steadyN = 0; setGuide('searching'); camStatus('Line up the card', 'It snaps a picture by itself'); }
+          else if (++steadyN >= 2) { steadyN = 0; await analyseSnap(false); }
         }
       }
     } catch (e) { console.warn(e); }
@@ -853,8 +851,8 @@ if (typeof document !== 'undefined') {
     const snap = takeSnap(); if (!snap) return;
     snapEl = snap;
     try {
-      freezeFrame(); setGuide('reading'); setSteps(1);
-      camStatus('Got it — reading…', 'You can relax now');
+      freezeFrame(); setGuide('snapped'); setSteps(1);
+      camStatus('Got it — reading…', 'Snapshot taken');
       let res = null;
       try { res = await readFrame(true); } catch (e) { console.warn(e); }
       if (!scanning) return;
