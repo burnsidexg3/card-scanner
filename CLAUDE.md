@@ -38,5 +38,5 @@ Context for Claude Code sessions working on this repo. Read this first.
 The design canvas lives in the owner's Claude artifacts ("v2 · Modern" page = current design; "v1 · Ruby & black" = older). Logo is "Scan Frame" (the app icons). Name: **Cardside**, subtitle **Value Finding Card Scanner**.
 
 ## Open / next
-- **Affiliate links (planned, not built):** eBay Partner Network (add `campid` tracking to eBay links) and TCGplayer via Impact (wrap TCGplayer links in the Impact link and point them straight at TCGplayer, not pokemontcg.io redirects). Put both IDs in one config spot, tag each link with the screen it was tapped from, add a short affiliate disclosure above the "buy/sold" links, and add a privacy page. Waiting on the owner to sign up and send the IDs.
+- **Affiliate links (built, IDs pending):** fill `AFFILIATE.ebayCampid` (eBay Partner Network, 10 digits) and `AFFILIATE.tcgplayerImpact` (Impact tracking link `https://tcgplayer.pxf.io/c/<pub>/<ad>/<campaign>`) in `app.js`. `affiliateUrl(url, from)` adds the tracking and tags the screen (`customid` / `subId1`). TCGplayer links go straight to `tcgplayer.com/product/<id>` using TCGdex's product IDs. The disclosure above the links (`#affNote`) only shows once an ID is set. Privacy page: `privacy.html`.
 - Ads were discussed as a later step.

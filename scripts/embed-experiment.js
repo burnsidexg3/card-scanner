@@ -103,7 +103,7 @@ const unit = v => { let n = 0; for (const x of v) n += x * x; n = Math.sqrt(n) |
   }
   console.log(`\nDINOv2-small (uint8, ${(fs.statSync(modelPath).size / 1e6).toFixed(0)} MB) on ${tested} simulated phone photos of ${N} cards:`);
   for (const k of Object.keys(stat)) console.log(`  ${k.padEnd(5)} exact #1: ${(100 * stat[k][0] / tested).toFixed(1)}%   exact in top 5: ${(100 * stat[k][1] / tested).toFixed(1)}%   right Pokémon in top 5: ${(100 * stat[k][2] / tested).toFixed(1)}%`);
-  console.log('(for comparison, the brightness-grid matcher: #1 66.5%, top 5 73.5%, right Pokémon 74.0%)');
+  console.log('(for comparison, the brightness-grid matcher with the same clamped noise: #1 ~93%, top 5 ~98%, right Pokémon ~98%. The 66.5% once printed here came from a self-test bug that wrapped bright pixels to black)');
 
   // keep the embeddings (int8) so a later run doesn't need to redo them
   const q8 = a => { const o = new Int8Array(a.length); for (let i = 0; i < a.length; i++) o[i] = Math.max(-127, Math.min(127, Math.round(a[i] * 127 * 4))); return o; };

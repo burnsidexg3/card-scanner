@@ -28,7 +28,7 @@ const N = +process.argv[2] || 300;
       const left = Math.max(0, Math.round((m.width - cropW) / 2 + (Math.random() - 0.5) * 12)), topPx = Math.max(0, Math.round((m.height - cropH) / 2 + (Math.random() - 0.5) * 12));
       const raw = await sharp(shifted).extract({ left, top: topPx, width: Math.min(cropW, m.width - left), height: Math.min(cropH, m.height - topPx) })
         .resize(A.ART_W, A.ART_H, { fit: 'fill' }).ensureAlpha().raw().toBuffer();
-      for (let k = 0; k < raw.length; k += 4) { const n = (Math.random() - 0.5) * 18; raw[k] += n; raw[k + 1] += n; raw[k + 2] += n; }
+      for (let k = 0; k < raw.length; k += 4) { const n = (Math.random() - 0.5) * 18; for (let c = 0; c < 3; c++) raw[k + c] = Math.max(0, Math.min(255, raw[k + c] + n)); }   // clamp: a plain += on a byte buffer wraps 255 round to 0
       const res = A.matchArt(idx, A.describeCard(raw), 5);
       tested++;
       if (res[0].i === i) top1++;

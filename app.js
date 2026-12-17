@@ -158,11 +158,11 @@ function fromTcgdex(c, lang = 'en') {
     image: c.image ? c.image + '/high.webp' : '', thumb: c.image ? c.image + '/low.webp' : '',
     refs: [{ src: 'tcgdex', id: c.id, ...(lang !== 'en' ? { lang } : {}) }], lang,
     tcg: tRows.length ? {
-      updated: tUpdated, url: '',
+      updated: tUpdated, url: '', pid: (tRows.find(r => r.pid) || {}).pid || '',
       variants: cleanVariants(tRows.map(r => ({
         key: multiT ? `${r.k}:${r.pid}` : r.k,
         name: variantName(r.k) + (multiT ? ' · ' + printingLabel(r.e, stampedT.get(r.pid)) : ''),
-        market: r.v.marketPrice, low: r.v.lowPrice, mid: r.v.midPrice, high: r.v.highPrice
+        market: r.v.marketPrice, low: r.v.lowPrice, mid: r.v.midPrice, high: r.v.highPrice, pid: r.pid
       })))
     } : null,
     cm: cmv[0] || null, cmv
@@ -186,6 +186,46 @@ function fromPtcg(c) {
       avg30: num(p.avg30), low: num(p.lowPrice), trendHolo: num(p.reverseHoloTrend), avg30Holo: num(p.reverseHoloAvg30), holoIsReverse: true
     } : null
   };
+}
+
+/* Affiliate links. Fill these in once the accounts are approved; while they're blank, links stay plain and no
+   affiliate note is shown. Both IDs are public (they appear in every link), so they're fine to keep here.
+   - ebayCampid: eBay Partner Network campaign ID (10 digits, from EPN > Campaigns).
+   - tcgplayerImpact: the TCGplayer tracking link from Impact, e.g. https://tcgplayer.pxf.io/c/1234567/1234567/12345 */
+const AFFILIATE = {
+  ebayCampid: '5339285323',
+  tcgplayerImpact: ''
+};
+const affiliateOn = (aff = AFFILIATE) => !!(aff.ebayCampid || aff.tcgplayerImpact);
+
+// Add tracking to an eBay or TCGplayer link. `from` names the screen it was tapped on (shows up in the reports).
+function affiliateUrl(url, from = '', aff = AFFILIATE) {
+  let u; try { u = new URL(url); } catch { return url; }
+  const tag = String(from).replace(/[^a-z0-9_-]/gi, '').slice(0, 40);
+  if (/(^|\.)ebay\.com$/.test(u.hostname) && /^\d{10}$/.test(aff.ebayCampid)) {
+    const p = { mkcid: '1', mkrid: '711-53200-19255-0', siteid: '0', campid: aff.ebayCampid, toolid: '10001', mkevt: '1' };
+    if (tag) p.customid = tag;
+    for (const [k, v] of Object.entries(p)) u.searchParams.set(k, v);
+    return u.toString();
+  }
+  if (/(^|\.)tcgplayer\.com$/.test(u.hostname) && /^https:\/\/[a-z0-9.-]+\/c\/\d+\/\d+\/\d+\/?$/i.test(aff.tcgplayerImpact)) {
+    const t = new URL(aff.tcgplayerImpact);
+    t.searchParams.set('u', u.toString());
+    if (tag) t.searchParams.set('subId1', tag);
+    return t.toString();
+  }
+  return url;
+}
+
+// Direct TCGplayer link for the chosen printing (not the pokemontcg.io redirect, which would drop our tracking).
+// `fallback` (the pokemontcg.io link) is used only when there's no product ID and tracking is off.
+function tcgplayerUrl(c, variantKey, fallback = '') {
+  const v = c && c.tcg && variantKey ? (c.tcg.variants || []).find(x => x.key === variantKey) : null;
+  const pid = String((v && v.pid) || (c && c.tcg && c.tcg.pid) || '');
+  if (/^\d+$/.test(pid)) return `https://www.tcgplayer.com/product/${pid}`;
+  if (fallback) return fallback;
+  const q = c ? `${c.name} ${c.number || ''} ${c.setName || ''}`.replace(/\s+/g, ' ').trim() : '';
+  return `https://www.tcgplayer.com/search/pokemon/product?productLineName=pokemon&q=${encodeURIComponent(q)}`;
 }
 
 const cardKey = c => `${String(c.name).toLowerCase().replace(/[^a-z0-9]/g, '')}|${bareNumber(c.number)}|${totalDigits(c.total)}`;
@@ -252,6 +292,7 @@ function mergeCards(list) {
     a.refs.push(...c.refs);
     if (!hasTcg(a) && hasTcg(c)) a.tcg = c.tcg;
     else if (a.tcg && c.tcg && !a.tcg.url && c.tcg.url) a.tcg = { ...a.tcg, url: c.tcg.url };
+    if (a.tcg && c.tcg && !a.tcg.pid && c.tcg.pid) a.tcg = { ...a.tcg, pid: c.tcg.pid };
     // Prefer the source that lists more Cardmarket printings (TCGdex), but keep a link if the other source had one.
     if (hasCm(c) && (!hasCm(a) || cmCount(c) > cmCount(a))) {
       const url = (hasCm(a) && a.cm.url) || c.cm.url || '';
@@ -563,7 +604,7 @@ function warpQuad(p, w, h, q, dw, dh) {
 
 if (typeof module !== 'undefined') {
   module.exports = { scoreArt, findQuad, warpQuad, fitLine, ART_W, ART_H, ART_DIM, describeCard, artIndex, matchArt, editDistance, nameScore, rankByName, imageAlternates, preferredImage, splitQuery,  topPrice, topCards, cleanDigits, parseNumber, numberVariants, bareNumber, nameWords, variantName, fromTcgdex, fromPtcg,
-    mergeCards, matchNumber, matchName, ptcgQuery, cardKey, regionFromLangs, cmList, condValue, unitValue, qtyOf, condOf, toCsv,
+    mergeCards, matchNumber, matchName, ptcgQuery, cardKey, regionFromLangs, cmList, AFFILIATE, affiliateOn, affiliateUrl, tcgplayerUrl, condValue, unitValue, qtyOf, condOf, toCsv,
     parseSetCodes, narrowBySet, adaptiveBinarize, sharpness, tallyVote, parseSlabLabel, narrowBySetName };
 }
 
@@ -1513,12 +1554,13 @@ if (typeof document !== 'undefined') {
     const q = `${c.name} ${c.number || ''}${c.total ? '/' + c.total : ''} ${c.setName || ''} ${c.graded || ''}`.replace(/\s+/g, ' ').trim();
     const qs = encodeURIComponent(q);
     $('#rLinks').innerHTML = [
-      ['TCGplayer', (c.tcg && c.tcg.url) || `https://www.tcgplayer.com/search/pokemon/product?productLineName=pokemon&q=${qs}`],
-      ['eBay sold listings', `https://www.ebay.com/sch/i.html?_nkw=${qs}&LH_Sold=1&LH_Complete=1`],
+      ['TCGplayer', affiliateUrl(tcgplayerUrl(c, currentVariant, AFFILIATE.tcgplayerImpact ? '' : c.tcg && c.tcg.url), 'result')],
+      ['eBay sold listings', affiliateUrl(`https://www.ebay.com/sch/i.html?_nkw=${qs}&LH_Sold=1&LH_Complete=1`, 'result')],
       ['PriceCharting', `https://www.pricecharting.com/search-products?type=prices&q=${encodeURIComponent(c.name + ' ' + (c.number || ''))}`],
       ['Cardmarket', (c.cm && c.cm.url) || `https://www.cardmarket.com/en/Pokemon/Products/Search?searchString=${encodeURIComponent(c.name)}`]
     ].filter(([n]) => !(REGION === 'us' && n === 'Cardmarket') && !(REGION === 'eu' && n === 'TCGplayer'))
-      .map(([n, u]) => `<a href="${esc(u)}" target="_blank" rel="noopener">${n.replace(' listings', '')} ↗</a>`).join('');
+      .map(([n, u]) => `<a href="${esc(u)}" target="_blank" rel="noopener sponsored">${n.replace(' listings', '')} ↗</a>`).join('');
+    $('#affNote').hidden = !affiliateOn();
   }
 
   function renderResult() {

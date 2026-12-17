@@ -289,3 +289,57 @@ test('findQuad + warpQuad straighten a tilted card', () => {
   assert.deepEqual([...f.slice(at(dw >> 1, dh >> 1), at(dw >> 1, dh >> 1) + 3)], [40, 90, 200]);
   assert.equal(A.findQuad(new Uint8ClampedArray(W * H * 4).fill(120), W, H, { x: 150, y: 210, w: 400, h: 560 }), null);   // nothing there
 });
+
+test('affiliateUrl leaves links alone until IDs are set', () => {
+  const e = 'https://www.ebay.com/sch/i.html?_nkw=pikachu&LH_Sold=1';
+  assert.equal(A.affiliateUrl(e, 'result', { ebayCampid: '', tcgplayerImpact: '' }), e);
+  assert.equal(A.affiliateUrl(e, 'result', { ebayCampid: 'abc', tcgplayerImpact: '' }), e); // malformed ID ignored
+  assert.equal(A.affiliateOn({ ebayCampid: '', tcgplayerImpact: '' }), false);
+  assert.equal(A.affiliateUrl('not a url', 'result', { ebayCampid: '5338000000' }), 'not a url');
+});
+
+test('affiliateUrl tags eBay links with campid and screen', () => {
+  const u = new URL(A.affiliateUrl('https://www.ebay.com/sch/i.html?_nkw=pikachu%204&LH_Sold=1', 'result', { ebayCampid: '5338000000' }));
+  assert.equal(u.searchParams.get('campid'), '5338000000');
+  assert.equal(u.searchParams.get('customid'), 'result');
+  assert.equal(u.searchParams.get('mkevt'), '1');
+  assert.equal(u.searchParams.get('_nkw'), 'pikachu 4');
+  assert.equal(u.searchParams.get('LH_Sold'), '1');
+});
+
+test('affiliateUrl wraps TCGplayer links in the Impact link', () => {
+  const aff = { tcgplayerImpact: 'https://tcgplayer.pxf.io/c/1234567/1830156/21018' };
+  const u = new URL(A.affiliateUrl('https://www.tcgplayer.com/product/42382', 'result', aff));
+  assert.equal(u.origin + u.pathname, 'https://tcgplayer.pxf.io/c/1234567/1830156/21018');
+  assert.equal(u.searchParams.get('u'), 'https://www.tcgplayer.com/product/42382');
+  assert.equal(u.searchParams.get('subId1'), 'result');
+  // Other stores are never touched.
+  assert.equal(A.affiliateUrl('https://www.pricecharting.com/x', 'result', aff), 'https://www.pricecharting.com/x');
+});
+
+test('tcgplayerUrl links straight to the printing on TCGplayer', () => {
+  const c = A.fromTcgdex({ id: 'base1-4', name: 'Charizard', localId: '4', set: { name: 'Base Set' }, variants_detailed: [
+    { subtype: 'unlimited', pricing: { tcgplayer: { holofoil: { productId: 42382, marketPrice: 300 } } } },
+    { subtype: 'shadowless', pricing: { tcgplayer: { holofoil: { productId: 106999, marketPrice: 900 } } } }] });
+  const keys = c.tcg.variants.map(v => v.key);
+  assert.equal(A.tcgplayerUrl(c, keys.find(k => k.endsWith('106999'))), 'https://www.tcgplayer.com/product/106999');
+  assert.equal(A.tcgplayerUrl(c, null), 'https://www.tcgplayer.com/product/42382');
+  const p = { name: 'Pikachu', number: '58', setName: 'Base Set', tcg: { url: 'https://prices.pokemontcg.io/tcgplayer/base1-58', variants: [] } };
+  assert.equal(A.tcgplayerUrl(p, null, p.tcg.url), p.tcg.url);
+  assert.match(A.tcgplayerUrl(p, null), /^https:\/\/www\.tcgplayer\.com\/search\/.*q=Pikachu%2058%20Base%20Set$/);
+});
+
+test('mergeCards keeps the TCGplayer product ID from TCGdex', () => {
+  const p = A.fromPtcg({ id: 'base1-4', name: 'Charizard', number: '4', set: { name: 'Base Set', printedTotal: 102 },
+    tcgplayer: { url: 'https://prices.pokemontcg.io/tcgplayer/base1-4', prices: { holofoil: { market: 300 } } } });
+  const d = A.fromTcgdex({ id: 'base1-4', name: 'Charizard', localId: '4', set: { name: 'Base Set', cardCount: { official: 102 } },
+    variants_detailed: [{ subtype: 'unlimited', pricing: { tcgplayer: { holofoil: { productId: 42382, marketPrice: 300 } } } }] });
+  const [m] = A.mergeCards([p, d]);
+  assert.equal(m.tcg.pid, '42382');
+  assert.equal(A.tcgplayerUrl(m, m.tcg.variants[0].key), 'https://www.tcgplayer.com/product/42382');
+});
+
+test('affiliate IDs in the repo are empty or well-formed', () => {
+  assert.ok(A.AFFILIATE.ebayCampid === '' || /^\d{10}$/.test(A.AFFILIATE.ebayCampid));
+  assert.ok(A.AFFILIATE.tcgplayerImpact === '' || /^https:\/\/[a-z0-9.-]+\/c\/\d+\/\d+\/\d+\/?$/i.test(A.AFFILIATE.tcgplayerImpact));
+});
