@@ -40,6 +40,7 @@ Allow camera access the first time you scan.
 ## Scanning tips
 - Use good, even light. Tilt the card slightly if there's glare, or turn on the flashlight button (Android Chrome).
 - Fill the guide box with the card. The small number at the bottom (like `199/165`) has to be sharp.
+- Every number read is checked against the card's artwork, so a blurry misread can't pick the wrong card. If the artwork agrees, one read is enough; otherwise it waits for a second matching read. The camera also tells you when there's glare or it's too dark, and on a busy or card-coloured background it takes the picture once the card is held still, even if an edge can't be seen.
 - Tap **Read now** if the live scan is slow to pick up a card. It tries every reading method on the current picture. Add `?debug` to the address to see what the camera is reading.
 - Dark, light and shiny cards: the camera tries several ways of reading the number, including looking for it anywhere in the box.
 - Graded slabs (PSA, BGS, CGC, SGC): fit the slab in the box. The camera reads the label for the grade, number and name, and the result notes that prices shown are for ungraded cards.

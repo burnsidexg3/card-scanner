@@ -11,7 +11,7 @@ Context for Claude Code sessions working on this repo. Read this first.
 
 ## How it works
 - **Camera + reading:** live camera with a card-shaped guide box. Auto-snapshot once the card lines up and is sharp, straighten the card, then read the number/name with **Tesseract.js** (loaded from a CDN, runs on the phone). If the number can't be read, guess from the name and show tappable matches.
-- **Picture matching:** `data/art/index.bin` + `meta.json` is an artwork index built by `scripts/build-index.js`; `app.js` compares the photo against it and combines art + name + number clues.
+- **Picture matching:** `data/art/index.bin` + `meta.json` is an artwork index built by `scripts/build-index.js`; `app.js` compares the photo against it and combines art + name + number clues. It loads when the camera opens. A number read is trusted on one read only if the matched card is among the artwork's top 40 look-alikes (`artConfirm`); a misread number lands there ~0.2% of the time vs ~99% for the right card (simulated).
 - **Prices:** pokemontcg.io (TCGplayer, USD) and TCGdex (Cardmarket, EUR), merged; one fills in when the other is down. Region (US/EU) picked from browser language, switchable in Settings.
 - **Top 10 / Explore:** `data/top/` and `data/sets.json`, built daily by `scripts/build-top.js`. `/data` is cached network-first.
 - **Storage (localStorage, all on the device):**

@@ -343,3 +343,28 @@ test('affiliate IDs in the repo are empty or well-formed', () => {
   assert.ok(A.AFFILIATE.ebayCampid === '' || /^\d{10}$/.test(A.AFFILIATE.ebayCampid));
   assert.ok(A.AFFILIATE.tcgplayerImpact === '' || /^https:\/\/[a-z0-9.-]+\/c\/\d+\/\d+\/\d+\/?$/i.test(A.AFFILIATE.tcgplayerImpact));
 });
+
+test('artConfirm: a number read is trusted only when the artwork agrees', () => {
+  const byId = new Map([['base1-4', 10], ['base2-4', 11], ['xy1-4', 12]]);
+  const card = (id, src = 'ptcg') => ({ name: id, refs: [{ src, id }] });
+  const top = [{ i: 99 }, { i: 12 }, { i: 10 }];
+  // both indexed cards are among the look-alikes: best-looking first
+  assert.deepEqual(A.artConfirm([card('base1-4'), card('xy1-4')], top, byId).map(c => c.name), ['xy1-4', 'base1-4']);
+  // indexed but not among the look-alikes: the picture disagrees
+  assert.deepEqual(A.artConfirm([card('base2-4')], top, byId), []);
+  // nothing indexed (e.g. a TCGdex-only card): can't tell
+  assert.equal(A.artConfirm([card('sv1-4', 'tcgdex')], top, byId), null);
+  assert.equal(A.artConfirm([], top, byId), null);
+  // a merged card with both sources is checked through its pokemontcg.io id
+  assert.equal(A.artConfirm([{ name: 'm', refs: [{ src: 'tcgdex', id: 'x' }, { src: 'ptcg', id: 'base1-4' }] }], top, byId).length, 1);
+  assert.equal(A.ART_CONFIRM_N, 40);
+});
+
+test('artConfirm finds TCGdex-only cards by name and number', () => {
+  const byId = new Map([['sv1-198', 5]]), byKey = new Map([[A.artKey('Youngster', '198'), [5]], [A.artKey('Wiglett', '196'), [6]]]);
+  const td = (name, number, lang = 'en') => ({ name, number, lang, refs: [{ src: 'tcgdex', id: 'sv01-' + number }] });
+  assert.equal(A.artKey('Mr. Mime', '006'), 'mrmime|6');
+  assert.deepEqual(A.artConfirm([td('Youngster', '198')], [{ i: 5 }], byId, byKey).map(c => c.name), ['Youngster']);
+  assert.deepEqual(A.artConfirm([td('Wiglett', '196')], [{ i: 5 }], byId, byKey), []);   // misread 198 -> 196: the picture disagrees
+  assert.equal(A.artConfirm([td('Youngster', '198', 'ja')], [{ i: 5 }], byId, byKey), null); // other languages aren't indexed
+});
