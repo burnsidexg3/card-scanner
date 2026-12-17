@@ -1555,11 +1555,10 @@ if (typeof document !== 'undefined') {
     const qs = encodeURIComponent(q);
     $('#rLinks').innerHTML = [
       ['TCGplayer', affiliateUrl(tcgplayerUrl(c, currentVariant, AFFILIATE.tcgplayerImpact ? '' : c.tcg && c.tcg.url), 'result')],
-      ['eBay sold listings', affiliateUrl(`https://www.ebay.com/sch/i.html?_nkw=${qs}&LH_Sold=1&LH_Complete=1`, 'result')],
-      ['PriceCharting', `https://www.pricecharting.com/search-products?type=prices&q=${encodeURIComponent(c.name + ' ' + (c.number || ''))}`],
+      ['eBay', affiliateUrl(`https://www.ebay.com/sch/i.html?_nkw=${qs}`, 'result')],
       ['Cardmarket', (c.cm && c.cm.url) || `https://www.cardmarket.com/en/Pokemon/Products/Search?searchString=${encodeURIComponent(c.name)}`]
     ].filter(([n]) => !(REGION === 'us' && n === 'Cardmarket') && !(REGION === 'eu' && n === 'TCGplayer'))
-      .map(([n, u]) => `<a href="${esc(u)}" target="_blank" rel="noopener sponsored">${n.replace(' listings', '')} ↗</a>`).join('');
+      .map(([n, u]) => `<a href="${esc(u)}" target="_blank" rel="noopener sponsored">${n} ↗</a>`).join('');
     $('#affNote').hidden = !affiliateOn();
   }
 
@@ -1589,7 +1588,7 @@ if (typeof document !== 'undefined') {
       $('#rVal').textContent = '—';
       $('#rRange').textContent = (eu ? hasTcg(c) : hasCm(c))
         ? `This card has ${eu ? 'TCGplayer (US)' : 'Cardmarket (Europe)'} prices. Switch the region in Settings to see them.`
-        : 'Use the links below to check recent sales.';
+        : 'Use the links below to find this card for sale.';
     }
 
     $('#rVariants').innerHTML = opts.length > 1 ? opts.map(x =>
@@ -1616,7 +1615,7 @@ if (typeof document !== 'undefined') {
     const upd = [!eu && c.tcg && c.tcg.updated && 'TCGplayer ' + String(c.tcg.updated).slice(0, 10).replace(/\//g, '-'),
       eu && c.cm && c.cm.updated && 'Cardmarket ' + String(c.cm.updated).slice(0, 10).replace(/\//g, '-')].filter(Boolean);
     $('#rUpdated').textContent = (upd.length ? 'Last updated: ' + upd.join(' · ') : '') +
-      (c.graded ? `${upd.length ? ' · ' : ''}Graded ${c.graded}: the prices above are for ungraded cards, so check sold listings below.` : '');
+      (c.graded ? `${upd.length ? ' · ' : ''}Graded ${c.graded}: the prices above are for ungraded cards, so check the listings below.` : '');
     renderLinks(c);
   }
 
