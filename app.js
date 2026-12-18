@@ -3,7 +3,7 @@
    Price source: TCGdex (free, no key), with pokemontcg.io as an extra until it shuts down. Everything runs in the browser. */
 
 // The app's version, shown at the bottom of Settings. Keep it equal to VERSION in sw.js (a test checks).
-const APP_VERSION = 'v44';
+const APP_VERSION = 'v45';
 const PTCG = 'https://api.pokemontcg.io/v2';
 const TCGDEX = 'https://api.tcgdex.net/v2/en';
 const PTCG_END = Date.UTC(2027, 2, 1);   // pokemontcg.io stops answering then (it moved to the paid Scrydex)
@@ -333,6 +333,22 @@ function histSvg(pts, { w = 320, h = 120, cur = 'USD' } = {}) {
     + `<path class="ha" d="${line}L${x(pts[pts.length - 1].date).toFixed(1)},${h - 18}L${x(pts[0].date).toFixed(1)},${h - 18}Z"/><path class="hl" d="${line}"/>`
     + `<text x="1" y="${h - 4}" class="ht">${pts[0].date}</text><text x="${w - 1}" y="${h - 4}" class="ht" text-anchor="end">${pts[pts.length - 1].date}</text>`
     + `<text x="${w - 1}" y="10" class="ht" text-anchor="end">High ${fmt(hi)}</text><text x="${w - 1}" y="${h - 22}" class="ht" text-anchor="end">Low ${fmt(lo)}</text></svg>`;
+}
+
+// A picture for a card TCGdex has none for: the artwork index (meta rows [ptcgId, name, number, setId, tcgdexId]) knows the
+// card's pokemontcg.io id, and Scrydex hosts that picture. Returns { image, thumb } or null.
+function borrowedArt(meta, tcgdexId) {
+  const e = meta && Array.isArray(meta.cards) && meta.cards.find(x => x[4] === tcgdexId && !String(x[0]).startsWith('tcgdex:'));
+  return e ? { image: `https://images.scrydex.com/pokemon/${encodeURIComponent(e[0])}/large`, thumb: `https://images.scrydex.com/pokemon/${encodeURIComponent(e[0])}/small` } : null;
+}
+// Card-shaped stand-in (an SVG data URL) with the card's name, for when no picture exists anywhere.
+function cardPlaceholder(name, sub = '') {
+  const esc1 = s => String(s || '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 630 880"><rect width="630" height="880" rx="34" fill="#1C1C1F"/><rect x="24" y="24" width="582" height="832" rx="22" fill="none" stroke="#3A3A40" stroke-width="4"/>`
+    + `<text x="315" y="420" text-anchor="middle" font-family="system-ui,sans-serif" font-size="44" font-weight="700" fill="#F5F5F7">${esc1(name).slice(0, 40)}</text>`
+    + `<text x="315" y="480" text-anchor="middle" font-family="system-ui,sans-serif" font-size="28" fill="#8B8B94">${esc1(sub).slice(0, 50)}</text>`
+    + `<text x="315" y="800" text-anchor="middle" font-family="system-ui,sans-serif" font-size="24" fill="#63636B">No picture available yet</text></svg>`;
+  return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
 }
 
 // eBay search for this card: active listings, or (sold = true) what it actually sold for.
@@ -780,7 +796,7 @@ function warpQuad(p, w, h, q, dw, dh) {
 }
 
 if (typeof module !== 'undefined') {
-  module.exports = { APP_VERSION, HIST_DAILY, histPrices, histAdd, histSeries, histChange, histSvg, byCardNumber, amazonUrl, careQuery, tcgdexSetId, ownedBySet, ownsCard, ebayUrl, priceCheck, printingHelp, scoreArt, artConfirm, artKey, artPlaces, ART_CONFIRM_N, findQuad, warpQuad, fitLine, ART_W, ART_H, ART_DIM, describeCard, artIndex, matchArt, editDistance, nameScore, rankByName, imageAlternates, preferredImage, splitQuery,  topPrice, topCards, cleanDigits, parseNumber, numberVariants, bareNumber, nameWords, variantName, fromTcgdex, fromPtcg,
+  module.exports = { APP_VERSION, borrowedArt, cardPlaceholder, HIST_DAILY, histPrices, histAdd, histSeries, histChange, histSvg, byCardNumber, amazonUrl, careQuery, tcgdexSetId, ownedBySet, ownsCard, ebayUrl, priceCheck, printingHelp, scoreArt, artConfirm, artKey, artPlaces, ART_CONFIRM_N, findQuad, warpQuad, fitLine, ART_W, ART_H, ART_DIM, describeCard, artIndex, matchArt, editDistance, nameScore, rankByName, imageAlternates, preferredImage, splitQuery,  topPrice, topCards, cleanDigits, parseNumber, numberVariants, bareNumber, nameWords, variantName, fromTcgdex, fromPtcg,
     mergeCards, priceDate, matchNumber, matchName, ptcgQuery, cardKey, regionFromLangs, cmList, AFFILIATE, affiliateOn, affiliateUrl, tcgplayerUrl, condValue, unitValue, qtyOf, condOf, toCsv,
     parseSetCodes, narrowBySet, adaptiveBinarize, sharpness, tallyVote, parseSlabLabel, narrowBySetName };
 }
@@ -1706,7 +1722,8 @@ if (typeof document !== 'undefined') {
   function showFound(card, how) {
     foundCard = card;
     const p = priceFor(card, null), total = card.total ? '/' + card.total : '';
-    $('#fImg').src = card.thumb || card.image || ''; $('#fImg').alt = card.name || '';
+    $('#fImg').src = card.thumb || card.image || cardPlaceholder(card.name); $('#fImg').alt = card.name || '';
+    if (!card.thumb && !card.image) fillArt(card).then(ok => { if (ok && foundCard === card) $('#fImg').src = card.thumb; });
     $('#fName').textContent = card.name || '';
     $('#fMeta').textContent = [card.setName, card.number && '#' + card.number + total, card.rarity].filter(Boolean).join(' · ');
     $('#fHow').textContent = how;
@@ -1768,7 +1785,7 @@ if (typeof document !== 'undefined') {
     rCond = 'NM'; rQty = 1; rBest = null; paintYours();
     $('#saveMsg').textContent = ''; $('#saveLabel').textContent = 'Add to collection'; $('#rTable').innerHTML = ''; $('#rVariants').innerHTML = ''; $('#rVariantsWrap').hidden = true; $('#rCheck').hidden = true; $('#rEbay').hidden = true; ebayFor = ''; $('#rHist').hidden = true; histFor = ''; $('#rGraded').hidden = true; gradedFor = ''; $('#rLinks').innerHTML = ''; $('#rUpdated').textContent = '';
     $('#rName').textContent = card.name || ''; paintChips(card); paintWantBtn();
-    $('#rImg').src = card.image || card.thumb || ''; $('#rImg').alt = card.name || '';
+    $('#rImg').alt = card.name || ''; if (card.image || card.thumb) $('#rImg').src = card.image || card.thumb; else $('#rImg').removeAttribute('src');
     resultLoading(true);
     const base = card.partial ? null : card;
     const keep = c => (card.graded ? { ...c, graded: card.graded } : c);
@@ -1845,7 +1862,7 @@ if (typeof document !== 'undefined') {
     const opts = eu ? cms : vars; // printings the user can switch between
     $('#rName').textContent = c.name;
     paintChips(c);
-    if (c.image) $('#rImg').src = c.image;
+    paintResultArt(c);
 
     const v = opts.find(x => x.key === currentVariant) || opts[0];
     rBest = v ? (eu ? (v.trend || v.avg) : v.best) : null; rCur = eu ? 'EUR' : 'USD';
@@ -1954,6 +1971,23 @@ if (typeof document !== 'undefined') {
     const b = e.target.closest('button[data-d]'); if (!b || !current) return;
     histDays = +b.dataset.d; histFor = ''; loadHist(current);
   });
+
+  // Cards with no TCGdex picture borrow one from the artwork index (its meta.json is fetched on its own when the scanner
+  // hasn't loaded it), else show a card-shaped stand-in with the name.
+  let artMetaP = null;
+  const artMeta = () => art ? Promise.resolve(art.meta) : (artMetaP = artMetaP || getJSON('data/art/meta.json', 20000).catch(() => { artMetaP = null; return null; }));
+  async function fillArt(c) {
+    if (!c || c.image || c.thumb) return false;
+    const ref = (c.refs || []).find(r => r.src === 'tcgdex' && (!r.lang || r.lang === 'en'));
+    const pic = ref ? borrowedArt(await artMeta(), ref.id) : null;
+    if (pic) { c.image = pic.image; c.thumb = pic.thumb; return true; }
+    return false;
+  }
+  function paintResultArt(c) {
+    if (c.image || c.thumb) { $('#rImg').src = preferredImage(c.image || c.thumb); return; }
+    $('#rImg').src = cardPlaceholder(c.name, [c.setName, c.number && '#' + c.number].filter(Boolean).join(' · '));
+    fillArt(c).then(ok => { if (ok && current === c) $('#rImg').src = c.image; });
+  }
 
   // Live eBay listings for this card (US): "On eBay now: 12 from $4.25" and the three cheapest, through your eBay Partner
   // Network links. Comes from /api/ebay (eBay's own API, needs keys in Cloudflare); hidden when that isn't set up or finds nothing.

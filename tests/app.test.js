@@ -612,3 +612,14 @@ test('backup codes: made from words, typed loosely, checked strictly', async () 
   const W = await import('../worker/index.js');
   assert.ok(W.match('/api/backup'));
 });
+
+test('cards without a TCGdex picture borrow the artwork index one, else get a stand-in', () => {
+  const meta = { cards: [['cel25c-4_A', 'Charizard', '4', 'cel25c', 'cel25cc-CC002'], ['tcgdex:mep-023', 'Mega Charizard X ex', '023', 'mep', 'mep-023']] };
+  assert.deepEqual(A.borrowedArt(meta, 'cel25cc-CC002'), { image: 'https://images.scrydex.com/pokemon/cel25c-4_A/large', thumb: 'https://images.scrydex.com/pokemon/cel25c-4_A/small' });
+  assert.equal(A.borrowedArt(meta, 'mep-023'), null);   // added from TCGdex: no Scrydex picture
+  assert.equal(A.borrowedArt(meta, 'nope-1'), null);
+  assert.equal(A.borrowedArt(null, 'x'), null);
+  const ph = A.cardPlaceholder('Charizard <ex>', 'Base Set · #4');
+  assert.match(ph, /^data:image\/svg\+xml/);
+  assert.match(decodeURIComponent(ph), /Charizard &lt;ex&gt;/);
+});

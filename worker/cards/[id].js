@@ -8,6 +8,10 @@ export async function onRequestGet(ctx) {
   try { raw = await tcgdex(`/cards/${encodeURIComponent(id)}`); } catch (e) { return new Response('The price service is busy. Try again in a moment.', { status: 503, headers: { 'Retry-After': '60' } }); }
   if (!raw || !raw.name) return notFound('card');
   const c = A.fromTcgdex(raw, 'en');
+  if (!c.image) {   // no TCGdex picture: borrow the artwork index's (Scrydex-hosted) one
+    const pic = A.borrowedArt(await asset(ctx, '/data/art/meta.json'), id);
+    if (pic) { c.image = pic.image; c.thumb = pic.thumb; }
+  }
   const setId = A.tcgdexSetId(id), num = `${c.number}${c.total ? '/' + c.total : ''}`;
   const vars = (c.tcg && c.tcg.variants) || [], cms = A.cmList(c).filter(x => x.trend || x.avg);
   const top = vars[0], cm0 = cms[0];
