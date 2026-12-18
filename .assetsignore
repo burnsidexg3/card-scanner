@@ -1,0 +1,13 @@
+# Not part of the website: kept out of the static files Cloudflare serves.
+.git
+.github
+.wrangler
+.dev.vars
+node_modules
+worker
+scripts
+tests
+wrangler.jsonc
+.assetsignore
+.gitignore
+CLAUDE.md

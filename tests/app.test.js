@@ -484,7 +484,7 @@ test('service worker leaves /api/ alone and fetches the web pages fresh', () => 
 });
 
 test('eBay listings: keep this card, ungraded, cheapest first, through the affiliate link', async () => {
-  const E = await import('../functions/_lib/ebay.mjs');
+  const E = await import('../worker/_lib/ebay.mjs');
   const it = (title, price, extra = {}) => ({ title, price: { value: String(price), currency: 'USD' }, itemWebUrl: 'https://www.ebay.com/itm/1', itemAffiliateWebUrl: 'https://www.ebay.com/itm/1?campid=5339285323', image: { imageUrl: 'https://i.ebayimg.com/x.jpg' }, ...extra });
   const json = { itemSummaries: [
     it('Gardevoir ex 245/198 Scarlet Violet SIR NM', 61),
@@ -514,7 +514,7 @@ test('eBay listings: keep this card, ungraded, cheapest first, through the affil
 });
 
 test('price-drop alerts: drop rule, message and a valid VAPID signature', async () => {
-  const P = await import('../functions/_lib/push.mjs');
+  const P = await import('../worker/_lib/push.mjs');
   const items = [
     { id: 'a', name: 'Charizard', base: 100, cur: 'USD' },
     { id: 'b', name: 'Pikachu', base: 5, cur: 'USD' },
@@ -542,4 +542,19 @@ test('price-drop alerts: drop rule, message and a valid VAPID signature', async 
   assert.equal(await P.sendPush('https://push.example/x', env, async (u, init) => { sent.push(init); return { status: 201, ok: true }; }), 'ok');
   assert.equal(sent[0].headers.TTL, '86400');
   assert.equal(await P.sendPush('https://push.example/x', env, async () => ({ status: 410, ok: false })), 'gone');
+});
+
+test('Worker routes only its own paths and leaves the rest to the static site', async () => {
+  const W = await import('../worker/index.js');
+  const m = p => { const r = W.match(p); return r ? Object.keys(r.params).length ? r.params.id : 'hit' : null; };
+  assert.equal(m('/cards/sv01-245'), 'sv01-245');
+  assert.equal(m('/sets/swsh12tg'), 'swsh12tg');
+  assert.equal(m('/sets'), 'hit');
+  assert.equal(m('/sets/'), 'hit');
+  assert.equal(m('/sitemap.xml'), 'hit');
+  assert.equal(m('/api/alerts/run'), 'hit');
+  for (const p of ['/', '/index.html', '/app.js', '/cards/', '/cards/a/b', '/data/sets.json', '/api/other']) assert.equal(m(p), null, p);
+  const cfg = require('fs').readFileSync(require('path').join(__dirname, '..', 'wrangler.jsonc'), 'utf8');
+  assert.match(cfg, /"name": "cardside-app"/);
+  for (const p of ['/sets', '/sets/*', '/cards/*', '/sitemap.xml', '/api/*']) assert.ok(cfg.includes(`"${p}"`), p);
 });

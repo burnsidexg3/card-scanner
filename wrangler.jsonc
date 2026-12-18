@@ -1,0 +1,17 @@
+// Cloudflare Workers settings for cardside.app (Workers Builds runs `wrangler deploy` on every push to main).
+// The site is the repo's static files; the small Worker in worker/index.js only answers the paths in run_worker_first
+// (card and set pages for search engines, the sitemap, live eBay listings and price-drop alerts).
+// Secrets (EBAY_CLIENT_ID, EBAY_CLIENT_SECRET, VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, ALERTS_RUN_TOKEN) are set in the
+// Cloudflare dashboard as Secrets, never here. The alerts storage needs a KV namespace: add its id under kv_namespaces.
+{
+  "$schema": "https://unpkg.com/wrangler/config-schema.json",
+  "name": "cardside-app",
+  "compatibility_date": "2026-12-16",
+  "main": "worker/index.js",
+  "observability": { "enabled": true },
+  "assets": {
+    "directory": ".",
+    "binding": "ASSETS",
+    "run_worker_first": ["/sets", "/sets/*", "/cards/*", "/sitemap.xml", "/api/*"]
+  }
+}

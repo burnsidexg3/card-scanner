@@ -1,6 +1,6 @@
-// Shared bits for the server-rendered pages (Cloudflare Pages Functions). These pages exist so search engines can find
+// Shared bits for the server-rendered pages (served by the Worker in worker/index.js). These pages exist so search engines can find
 // Cardside: every set and card gets a real page with its price and buy links. They reuse the app's own helpers from app.js,
-// so prices and links match what the app shows. Not a route: Pages only routes files that export onRequest handlers.
+// so prices and links match what the app shows.
 import A from '../../app.js';
 
 export { A };

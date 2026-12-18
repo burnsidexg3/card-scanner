@@ -24,26 +24,26 @@ Scan a Pokémon card with your phone's camera and see its current market price.
 - Dark by default; choose Light or Auto (follow the phone) in Settings.
 - Home shows your collection value and how it changed since your last price update (tap refresh in Collection), your most valuable card and recent scans.
 
-The app is a plain static website with no account. A few optional extras run as small Cloudflare Pages Functions (in `functions/`, free tier):
+The app is a plain static website with no account. A few optional extras run in a small Cloudflare Worker (in `worker/`, config in `wrangler.jsonc`, free tier):
 
 - **Card and set pages for search engines:** `/cards/<id>` (e.g. /cards/base1-4), `/sets`, `/sets/<id>`, plus `/sitemap.xml`. Each has the price, buy links and a button that opens the card in the app.
-- **Live eBay listings** on a card's price page (“On eBay now: 12 listings from $4.25”). Needs an eBay developer keyset: add `EBAY_CLIENT_ID` and `EBAY_CLIENT_SECRET` in Cloudflare Pages → Settings → Variables and Secrets.
-- **Price-drop alerts** for the wish list. Needs `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` and `ALERTS_RUN_TOKEN` in Cloudflare, a KV namespace bound as `ALERTS`, and the same `ALERTS_RUN_TOKEN` as a GitHub repository secret (the daily `price-alerts.yml` job uses it). On iPhone, alerts need Cardside added to the Home Screen.
+- **Live eBay listings** on a card's price page (“On eBay now: 12 listings from $4.25”). Needs an eBay developer keyset: add `EBAY_CLIENT_ID` and `EBAY_CLIENT_SECRET` as Secrets in Cloudflare → Workers & Pages → cardside-app → Settings → Variables and Secrets.
+- **Price-drop alerts** for the wish list. Needs `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` and `ALERTS_RUN_TOKEN` as Secrets on the Worker, a KV namespace bound as `ALERTS` (its id goes in `wrangler.jsonc`), and the same `ALERTS_RUN_TOKEN` as a GitHub repository secret (the daily `price-alerts.yml` job uses it). On iPhone, alerts need Cardside added to the Home Screen.
 
 Until their settings are added, the eBay and alert extras stay hidden. No keys are kept in this repository.
 
 ## Put it online
 
-The camera only works on a secure (https) site. The live site is https://cardside.app, hosted on Cloudflare Pages. It's a plain static site: no build step and no server.
+The camera only works on a secure (https) site. The live site is https://cardside.app, hosted on Cloudflare Workers (the Worker is called `cardside-app`). There's no build step.
 
-### Cloudflare Pages (what cardside.app uses)
-1. In the Cloudflare dashboard, go to **Workers & Pages → Create → Pages → Connect to Git** and choose this repository.
-2. Leave the framework as **None**, the build command empty and the output directory as `/` (the repo root). Save and deploy. Every push to `main` redeploys automatically (check `/version.txt` on the live site to confirm a deploy).
-3. In the project, open **Custom domains → Set up a custom domain** and add `cardside.app` (and `www.cardside.app` if you want it). If the domain's DNS is on Cloudflare the records are added for you.
-4. `_headers` sets the security headers and makes the service worker re-check on every visit.
+### Cloudflare Workers (what cardside.app uses)
+1. In the Cloudflare dashboard, go to **Workers & Pages → Create → Import a repository** and choose this repository. Workers Builds runs `npx wrangler deploy`, which reads `wrangler.jsonc`: the repo's files are the website, and `worker/index.js` answers only the card/set pages, sitemap, eBay listings and alerts. Every push to `main` redeploys automatically (check `/version.txt` on the live site to confirm a deploy).
+2. In the Worker, open **Settings → Domains & Routes** and add `cardside.app` as a custom domain.
+3. `_headers` sets the security headers and makes the service worker re-check on every visit. `.assetsignore` keeps the code folders (`worker/`, `scripts/`, `tests/`) out of the public site.
+4. Don't add a `functions/` folder: that's how Cloudflare *Pages* runs server code, and it makes this Workers build fail.
 
 ### Other free hosts
-Netlify (drag the folder onto https://app.netlify.com/drop), GitHub Pages (Settings → Pages → `main` and `/ (root)`) and any other static host work too.
+The app itself is plain static files, so Netlify, GitHub Pages or any other static host can serve it too (without the Worker extras).
 
 ## Install it on your phone
 - **iPhone (Safari):** open the link, tap Share, then **Add to Home Screen**.
