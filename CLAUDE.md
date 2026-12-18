@@ -28,7 +28,7 @@ Context for Claude Code sessions working on this repo. Read this first.
 
 ## Rules for every change
 1. **Before pushing, always** `git fetch origin main && git rebase origin/main`. The bots and other sessions push often, so a push without this gets rejected.
-2. **Bump `VERSION` in `sw.js`** (e.g. `v34` → `v35`) on every release that changes app files, or phones keep the old cached version. Add any new app file to the shell list in `sw.js`.
+2. **Bump `VERSION` in `sw.js`** (e.g. `v34` → `v35`) on every release that changes app files, or phones keep the old cached version. Bump `APP_VERSION` at the top of `app.js` to match (shown at the bottom of Settings; a test checks they match). Add any new app file to the shell list in `sw.js`.
 3. **Run the tests:** `node --test tests/app.test.js` (run the file directly: `node --test tests/` gives a false failure). All must pass.
 4. Check the real flow in a headless browser when the UI or scanning changes (Playwright + Chrome, serve with `python3 -m http.server 8765`, fake camera via Chrome flags, mock the price APIs and the Tesseract CDN).
 5. Keep it static and free: no backend, no paid APIs, no keys in the repo.

@@ -2,6 +2,8 @@
 /* Cardside (Value Finding Card Scanner) — live camera + on-device text reading + free price data.
    Price source: TCGdex (free, no key), with pokemontcg.io as an extra until it shuts down. Everything runs in the browser. */
 
+// The app's version, shown at the bottom of Settings. Keep it equal to VERSION in sw.js (a test checks).
+const APP_VERSION = 'v39';
 const PTCG = 'https://api.pokemontcg.io/v2';
 const TCGDEX = 'https://api.tcgdex.net/v2/en';
 const PTCG_END = Date.UTC(2027, 2, 1);   // pokemontcg.io stops answering then (it moved to the paid Scrydex)
@@ -639,7 +641,7 @@ function warpQuad(p, w, h, q, dw, dh) {
 }
 
 if (typeof module !== 'undefined') {
-  module.exports = { scoreArt, artConfirm, artKey, artPlaces, ART_CONFIRM_N, findQuad, warpQuad, fitLine, ART_W, ART_H, ART_DIM, describeCard, artIndex, matchArt, editDistance, nameScore, rankByName, imageAlternates, preferredImage, splitQuery,  topPrice, topCards, cleanDigits, parseNumber, numberVariants, bareNumber, nameWords, variantName, fromTcgdex, fromPtcg,
+  module.exports = { APP_VERSION, scoreArt, artConfirm, artKey, artPlaces, ART_CONFIRM_N, findQuad, warpQuad, fitLine, ART_W, ART_H, ART_DIM, describeCard, artIndex, matchArt, editDistance, nameScore, rankByName, imageAlternates, preferredImage, splitQuery,  topPrice, topCards, cleanDigits, parseNumber, numberVariants, bareNumber, nameWords, variantName, fromTcgdex, fromPtcg,
     mergeCards, priceDate, matchNumber, matchName, ptcgQuery, cardKey, regionFromLangs, cmList, AFFILIATE, affiliateOn, affiliateUrl, tcgplayerUrl, condValue, unitValue, qtyOf, condOf, toCsv,
     parseSetCodes, narrowBySet, adaptiveBinarize, sharpness, tallyVote, parseSlabLabel, narrowBySetName };
 }
@@ -2150,6 +2152,14 @@ if (typeof document !== 'undefined') {
     setTimeout(() => (window.requestIdleCallback ? window.requestIdleCallback(warm, { timeout: 8000 }) : warm()), 4000);
   });
 
+  // Version line in Settings. If a newer version has already downloaded (its saved copy has a newer name), say so.
+  async function showVersion() {
+    let next = 0;
+    try { for (const k of await caches.keys()) { const m = /^card-scanner-shell-v(\d+)$/.exec(k); if (m) next = Math.max(next, +m[1]); } } catch (e) {}
+    $('#appVersion').textContent = `Version ${APP_VERSION.slice(1)}` + (next > +APP_VERSION.slice(1) ? ` · version ${next} is ready: close and reopen the app to use it` : '');
+  }
+  showVersion();
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) showVersion(); });
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost'))
     window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
 
@@ -2164,7 +2174,7 @@ if (typeof document !== 'undefined') {
       probe.remove();
       const standalone = (window.navigator && window.navigator.standalone) || (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches);
       $('#dispInfo').textContent = `Display: window ${window.innerWidth}×${window.innerHeight}, screen ${screen.width}×${screen.height}` +
-        (vv ? `, visual ${Math.round(vv.width)}×${Math.round(vv.height)}` : '') + `, safe-area ${inset}, ${standalone ? 'Home Screen app' : 'in browser'}, build ${(document.documentElement.dataset.build || 'v22')}`;
+        (vv ? `, visual ${Math.round(vv.width)}×${Math.round(vv.height)}` : '') + `, safe-area ${inset}, ${standalone ? 'Home Screen app' : 'in browser'}`;
     } catch (e) {}
   }
   dispInfo(); window.addEventListener('resize', dispInfo);

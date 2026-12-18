@@ -408,3 +408,8 @@ test('set-ids maps TCGdex set ids to pokemontcg.io ids', () => {
   assert.ok(ptcgIdsFor({ id: '30th-c', name: 'x' }).includes('me55c'));
   assert.ok(ptcgIdsFor({ id: 'cel25cc', name: 'Celebrations Classic Collection' }).includes('cel25c'));
 });
+
+test('APP_VERSION (shown in Settings) matches the service worker VERSION', () => {
+  const sw = require('fs').readFileSync(require('path').join(__dirname, '..', 'sw.js'), 'utf8');
+  assert.equal(A.APP_VERSION, /const VERSION = '(v\d+)'/.exec(sw)[1]);
+});
