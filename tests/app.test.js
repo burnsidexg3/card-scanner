@@ -598,6 +598,7 @@ test('graded eBay listings are grouped by grade, cheapest each, best grades firs
 test('Worker routes /api/graded', async () => {
   const W = await import('../worker/index.js');
   assert.ok(W.match('/api/graded'));
+  assert.ok(W.match('/api/alerts/test'));
 });
 
 test('backup codes: made from words, typed loosely, checked strictly', async () => {
