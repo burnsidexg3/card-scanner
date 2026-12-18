@@ -13,6 +13,10 @@ Scan a Pokémon card with your phone's camera and see its current market price.
 - When a listed price may not match real sales (no market price yet, an old price, or listings far from the market price on cards worth $5+), a “Check sold prices on eBay” link appears.
 - **Set progress:** see how much of each set you own (“You own 34 of 198”), every card in a set with the missing ones marked, and add missing cards to your wish list.
 - **All Sets** (Explore): every set grouped by series, newest first, with a search box; open one to see all its cards in number order, with the ones you own ticked.
+- **Price history:** a chart of each card's price (1 month to all time) on its price page and web page. Cardside saves every card's price once a day since 18 December 2026, so the charts grow over time.
+- **Share:** share a card (its web page shows a picture preview) or a picture of your collection's value and top cards.
+- **Graded prices:** “Graded copies on eBay: PSA 10 from $…” for each card (needs the eBay keys below).
+- **Backup code:** save your collection and wish list online under a code like MAPLE-ORBIT-RIVER-42 and restore them on any phone (Settings → Backup code). It backs up again automatically, at most once a day, after changes.
 - **Wish list:** cards you're after, with buy links and how much each price has changed since you added it. Home tells you when one got cheaper.
 - **Scan a stack (binder mode):** keep the camera open and scan card after card; each one is added to a running list with a total, then add them all to your collection at once.
 - Scan tips while you scan: glare, low light, and a busy background.

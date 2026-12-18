@@ -167,6 +167,7 @@
     <h1 class="ptitle">Collection</h1>
     <div class="iconrow">
       <button type="button" id="refreshAll" class="iconbtn" aria-label="Update all prices"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></svg></button>
+      <button type="button" id="shareCol" class="iconbtn" aria-label="Share your collection"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 8l5-5 5 5M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/></svg></button>
       <button type="button" id="csvCol" class="iconbtn" aria-label="Export as a spreadsheet (CSV)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4M7 9l5-5 5 5M5 15v4a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-4"/></svg></button>
     </div>
   </div>
@@ -290,6 +291,8 @@
     <h2 class="glabel">Your collection</h2>
     <div class="list">
       <button type="button" id="exportCol" class="row">Copy backup<span class="dim">Paste it into a note to keep it safe</span></button>
+      <button type="button" id="codeBackup" class="row" hidden>Backup code<span class="dim" id="codeBackupNote">Save your collection and wish list online under a code, to restore on any phone</span></button>
+      <button type="button" id="codeRestore" class="row" hidden>Restore from a code<span class="dim">Bring a backup to this phone with its code</span></button>
       <button type="button" id="importCol" class="row">Restore backup<span class="dim">Paste a backup you copied earlier</span></button>
       <button type="button" id="csvCol2" class="row">Export spreadsheet (CSV)<span class="dim">Opens in Excel, Numbers or Google Sheets</span></button>
     </div>
@@ -363,8 +366,8 @@
   <div class="rhero">
     <div class="rtop">
       <button id="backHome" class="roundbtn" aria-label="Back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
-      <span class="rtopr"><button id="wantBtn" class="pillbtn wishbtn" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/></svg><span id="wantLabel">Add to wish list</span></button>
-      <button id="scanAgain" class="pillbtn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M7 12h10"/></svg>Scan another</button></span>
+      <span class="rtopr"><button id="shareBtn" class="roundbtn" aria-label="Share this card"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 8l5-5 5 5M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/></svg></button><button id="wantBtn" class="pillbtn wishbtn" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/></svg><span id="wantLabel">Add to wish list</span></button>
+      <button id="scanAgain" class="pillbtn" aria-label="Scan another card"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M7 12h10"/></svg><span class="lbl">Scan another</span></button></span>
     </div>
     <div class="cardimg"><img id="rImg" alt=""></div>
   </div>
@@ -393,6 +396,13 @@
       <div class="yours" id="rYoursRow"><span>Your copy · <span id="rYoursCond">Near Mint</span> ×<span id="rYoursQty">1</span></span><strong id="rYours"></strong></div>
     </section>
 
+    <section class="panel histpanel" id="rHist" hidden>
+      <div class="hhead"><span class="glabel">Price history</span>
+        <div class="chips mini" id="rHistRange" role="group" aria-label="Time range"><button type="button" data-d="30" aria-pressed="false">1M</button><button type="button" data-d="90" aria-pressed="true">3M</button><button type="button" data-d="365" aria-pressed="false">1Y</button><button type="button" data-d="0" aria-pressed="false">All</button></div></div>
+      <div id="rHistChart"></div>
+      <p class="small" id="rHistNote"></p>
+    </section>
+
     <div class="group">
       <span class="glabel">Condition</span>
       <div id="rCond" class="seg five" role="group" aria-label="Condition">
@@ -411,6 +421,7 @@
       <p class="dim small" id="affNote" hidden>Cardside may earn a small commission if you buy through these links, at no extra cost to you. As an Amazon Associate I earn from qualifying purchases. <a href="privacy.html">Learn more</a></p>
       <div class="pills" id="rLinks"></div>
       <div id="rEbay" class="ebaylive" hidden></div>
+      <div id="rGraded" class="ebaylive graded" hidden></div>
       <p class="small care" id="rCare" hidden>Keep it safe: <a id="rCareLink" target="_blank" rel="noopener sponsored"></a></p>
       <p class="dim small" id="rUpdated"></p>
     </section>

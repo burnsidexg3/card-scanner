@@ -3,7 +3,7 @@
    Price source: TCGdex (free, no key), with pokemontcg.io as an extra until it shuts down. Everything runs in the browser. */
 
 // The app's version, shown at the bottom of Settings. Keep it equal to VERSION in sw.js (a test checks).
-const APP_VERSION = 'v43';
+const APP_VERSION = 'v44';
 const PTCG = 'https://api.pokemontcg.io/v2';
 const TCGDEX = 'https://api.tcgdex.net/v2/en';
 const PTCG_END = Date.UTC(2027, 2, 1);   // pokemontcg.io stops answering then (it moved to the paid Scrydex)
@@ -273,6 +273,67 @@ function byCardNumber(a, b) {
   return na - nb || String(ra).localeCompare(String(rb));
 }
 const ownsCard = (o, card) => !!o && (o.ids.has(card.id) || o.keys.has(artKey(card.name, card.localId)));
+
+// ---- Price history ----
+// data/hist/<TCGdex set id>.json, appended once a day by scripts/build-top.js:
+//   { d: ['2026-12-18', …], us: { <card id>: [price or null, …] }, eu: { … } }
+// us = the main printing's TCGplayer price (USD), eu = its Cardmarket trend (EUR). Daily for the last HIST_DAILY days,
+// one point a week (Mondays) before that, so the files stay small.
+const HIST_DAILY = 120;
+const r2 = n => typeof n === 'number' && isFinite(n) && n > 0 ? Math.round(n * 100) / 100 : null;
+// Today's history prices for a card (the same printing the app shows first).
+function histPrices(c) {
+  const v = c && c.tcg && c.tcg.variants && c.tcg.variants[0], cm = cmList(c).filter(x => x.trend || x.avg)[0];
+  return { us: r2(v && v.best), eu: r2(cm && (cm.trend || cm.avg)) };
+}
+// Add one day's prices (Map id -> { us, eu }) to a history; running twice on the same day replaces that day.
+function histAdd(h, date, prices) {
+  h = h && Array.isArray(h.d) ? { d: h.d.slice(), us: { ...h.us }, eu: { ...h.eu } } : { d: [], us: {}, eu: {} };
+  let i = h.d.indexOf(date);
+  if (i < 0) { h.d.push(date); h.d.sort(); i = h.d.indexOf(date); for (const r of ['us', 'eu']) for (const id in h[r]) h[r][id] = [...h[r][id].slice(0, i), null, ...h[r][id].slice(i)]; }
+  for (const [id, p] of prices) for (const r of ['us', 'eu']) {
+    if (p[r] == null && !h[r][id]) continue;
+    if (!h[r][id]) h[r][id] = h.d.map(() => null);
+    h[r][id][i] = p[r] == null ? null : p[r];
+  }
+  // thin out: before the last HIST_DAILY days keep Mondays only
+  const cut = h.d.length - HIST_DAILY;
+  if (cut > 0) {
+    const keep = h.d.map((day, k) => k >= cut || new Date(day + 'T00:00:00Z').getUTCDay() === 1);
+    h.d = h.d.filter((_, k) => keep[k]);
+    for (const r of ['us', 'eu']) for (const id in h[r]) h[r][id] = h[r][id].filter((_, k) => keep[k]);
+  }
+  for (const r of ['us', 'eu']) for (const id in h[r]) if (h[r][id].every(x => x == null)) delete h[r][id];
+  return h;
+}
+// One card's points [{ date, price }] (no gaps), optionally only the last `days` days before the newest point.
+function histSeries(h, id, region, days = 0) {
+  const arr = h && h[region] && h[region][id];
+  if (!arr) return [];
+  let pts = h.d.map((date, k) => ({ date, price: arr[k] })).filter(p => p.price != null);
+  if (days && pts.length) { const from = new Date(Date.parse(pts[pts.length - 1].date) - days * 864e5).toISOString().slice(0, 10); pts = pts.filter(p => p.date >= from); }
+  return pts;
+}
+// Change from the first to the last point of a series.
+function histChange(pts) {
+  if (!pts || pts.length < 2) return null;
+  const a = pts[0].price, b = pts[pts.length - 1].price;
+  return { from: a, to: b, diff: Math.round((b - a) * 100) / 100, pct: a ? Math.round((b - a) / a * 1000) / 10 : 0, since: pts[0].date };
+}
+// A small line chart as an SVG string (used by the app and the card web pages). Colours come from CSS (.hchart …).
+function histSvg(pts, { w = 320, h = 120, cur = 'USD' } = {}) {
+  if (!pts || pts.length < 2) return '';
+  const ps = pts.map(p => p.price), lo = Math.min(...ps), hi = Math.max(...ps), pad = (hi - lo) * 0.12 || hi * 0.05 || 1;
+  const t0 = Date.parse(pts[0].date), t1 = Date.parse(pts[pts.length - 1].date) || t0 + 1;
+  const x = d => ((Date.parse(d) - t0) / ((t1 - t0) || 1)) * (w - 2) + 1, y = p => h - 18 - ((p - (lo - pad)) / ((hi + pad) - (lo - pad))) * (h - 30);
+  const line = pts.map((p, k) => `${k ? 'L' : 'M'}${x(p.date).toFixed(1)},${y(p.price).toFixed(1)}`).join('');
+  const fmt = n => n.toLocaleString('en-US', { style: 'currency', currency: cur });
+  const up = pts[pts.length - 1].price >= pts[0].price;
+  return `<svg class="hchart ${up ? 'up' : 'down'}" viewBox="0 0 ${w} ${h}" width="100%" role="img" aria-label="Price from ${fmt(pts[0].price)} on ${pts[0].date} to ${fmt(pts[pts.length - 1].price)} on ${pts[pts.length - 1].date}">`
+    + `<path class="ha" d="${line}L${x(pts[pts.length - 1].date).toFixed(1)},${h - 18}L${x(pts[0].date).toFixed(1)},${h - 18}Z"/><path class="hl" d="${line}"/>`
+    + `<text x="1" y="${h - 4}" class="ht">${pts[0].date}</text><text x="${w - 1}" y="${h - 4}" class="ht" text-anchor="end">${pts[pts.length - 1].date}</text>`
+    + `<text x="${w - 1}" y="10" class="ht" text-anchor="end">High ${fmt(hi)}</text><text x="${w - 1}" y="${h - 22}" class="ht" text-anchor="end">Low ${fmt(lo)}</text></svg>`;
+}
 
 // eBay search for this card: active listings, or (sold = true) what it actually sold for.
 function ebayUrl(c, sold = false) {
@@ -719,7 +780,7 @@ function warpQuad(p, w, h, q, dw, dh) {
 }
 
 if (typeof module !== 'undefined') {
-  module.exports = { APP_VERSION, byCardNumber, amazonUrl, careQuery, tcgdexSetId, ownedBySet, ownsCard, ebayUrl, priceCheck, printingHelp, scoreArt, artConfirm, artKey, artPlaces, ART_CONFIRM_N, findQuad, warpQuad, fitLine, ART_W, ART_H, ART_DIM, describeCard, artIndex, matchArt, editDistance, nameScore, rankByName, imageAlternates, preferredImage, splitQuery,  topPrice, topCards, cleanDigits, parseNumber, numberVariants, bareNumber, nameWords, variantName, fromTcgdex, fromPtcg,
+  module.exports = { APP_VERSION, HIST_DAILY, histPrices, histAdd, histSeries, histChange, histSvg, byCardNumber, amazonUrl, careQuery, tcgdexSetId, ownedBySet, ownsCard, ebayUrl, priceCheck, printingHelp, scoreArt, artConfirm, artKey, artPlaces, ART_CONFIRM_N, findQuad, warpQuad, fitLine, ART_W, ART_H, ART_DIM, describeCard, artIndex, matchArt, editDistance, nameScore, rankByName, imageAlternates, preferredImage, splitQuery,  topPrice, topCards, cleanDigits, parseNumber, numberVariants, bareNumber, nameWords, variantName, fromTcgdex, fromPtcg,
     mergeCards, priceDate, matchNumber, matchName, ptcgQuery, cardKey, regionFromLangs, cmList, AFFILIATE, affiliateOn, affiliateUrl, tcgplayerUrl, condValue, unitValue, qtyOf, condOf, toCsv,
     parseSetCodes, narrowBySet, adaptiveBinarize, sharpness, tallyVote, parseSlabLabel, narrowBySetName };
 }
@@ -753,7 +814,7 @@ if (typeof document !== 'undefined') {
       if (view === 'home') renderHome();
       if (view === 'collection') renderCol();
       if (view === 'recents') renderRecents();
-      if (view === 'settings') renderLog();
+      if (view === 'settings') { renderLog(); paintBackup(); }
       if (view === 'sets') renderSets();
       if (view === 'binder') renderBinder();
       if (view === 'setview') renderSetView();
@@ -1705,7 +1766,7 @@ if (typeof document !== 'undefined') {
     const tok = ++showTok;
     current = card; currentVariant = preferVariant || null;
     rCond = 'NM'; rQty = 1; rBest = null; paintYours();
-    $('#saveMsg').textContent = ''; $('#saveLabel').textContent = 'Add to collection'; $('#rTable').innerHTML = ''; $('#rVariants').innerHTML = ''; $('#rVariantsWrap').hidden = true; $('#rCheck').hidden = true; $('#rEbay').hidden = true; ebayFor = ''; $('#rLinks').innerHTML = ''; $('#rUpdated').textContent = '';
+    $('#saveMsg').textContent = ''; $('#saveLabel').textContent = 'Add to collection'; $('#rTable').innerHTML = ''; $('#rVariants').innerHTML = ''; $('#rVariantsWrap').hidden = true; $('#rCheck').hidden = true; $('#rEbay').hidden = true; ebayFor = ''; $('#rHist').hidden = true; histFor = ''; $('#rGraded').hidden = true; gradedFor = ''; $('#rLinks').innerHTML = ''; $('#rUpdated').textContent = '';
     $('#rName').textContent = card.name || ''; paintChips(card); paintWantBtn();
     $('#rImg').src = card.image || card.thumb || ''; $('#rImg').alt = card.name || '';
     resultLoading(true);
@@ -1842,7 +1903,57 @@ if (typeof document !== 'undefined') {
     renderLinks(c);
     paintWantBtn();
     loadEbay(c);
+    loadHist(c);
+    loadGraded(c);
   }
+
+  // Graded copies on eBay (US): "PSA 10 from $8,500" per grade, each linking to the cheapest listing. From /api/graded; hidden
+  // until eBay is set up or when nothing graded is listed.
+  const gradedCache = new Map();
+  let gradedFor = '';
+  async function loadGraded(c) {
+    const el = $('#rGraded');
+    if (REGION !== 'us' || !c.name || !c.number || (c.lang && c.lang !== 'en')) { el.hidden = true; gradedFor = ''; return; }
+    const q = `${c.name} ${c.number}${c.total ? '/' + c.total : ''}`.replace(/\s+/g, ' ').trim();
+    if (q === gradedFor) return;
+    gradedFor = q; el.hidden = true;
+    if (!gradedCache.has(q)) gradedCache.set(q, fetch(`/api/graded?q=${encodeURIComponent(q)}&num=${encodeURIComponent(bareNumber(String(c.number)))}`).then(x => x.ok ? x.json() : null).catch(() => null));
+    const d = await gradedCache.get(q);
+    if (gradedFor !== q || !d || !d.configured || !d.grades || !d.grades.length) { if (!d) gradedCache.delete(q); return; }
+    el.innerHTML = '<div class="eh">Graded copies on eBay</div><div class="gchips">' + d.grades.map(g =>
+      `<a href="${esc(g.url)}" target="_blank" rel="noopener sponsored"><b>${esc(g.label)}</b> from ${esc(money(g.from, g.currency))}<span>${g.count} listed</span></a>`).join('') + '</div>';
+    el.hidden = false;
+  }
+
+  // Price history chart (from data/hist/<set>.json, one point a day since 18 Dec 2026). Uses the region's price for the card's
+  // main printing, so it can differ from a different printing chosen above.
+  const histCache = new Map();
+  let histFor = '', histDays = 90;
+  const histFile = setId => { if (!histCache.has(setId)) histCache.set(setId, getJSON(`data/hist/${encodeURIComponent(setId)}.json`, 10000).catch(() => { histCache.delete(setId); return null; })); return histCache.get(setId); };
+  async function loadHist(c) {
+    const ref = (c.refs || []).find(r => r.src === 'tcgdex' && (!r.lang || r.lang === 'en'));
+    const el = $('#rHist');
+    if (!ref) { el.hidden = true; histFor = ''; return; }
+    const region = useCm(c) ? 'eu' : 'us', key = ref.id + '|' + region;
+    histFor = key;
+    const h = await histFile(tcgdexSetId(ref.id));
+    if (histFor !== key) return;
+    const all = histSeries(h, ref.id, region);
+    if (!all.length) { el.hidden = true; return; }
+    el.hidden = false;
+    const cur = region === 'eu' ? 'EUR' : 'USD';
+    document.querySelectorAll('#rHistRange button').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.d === histDays)));
+    const pts = histSeries(h, ref.id, region, histDays), ch = histChange(pts);
+    $('#rHistChart').innerHTML = histSvg(pts, { cur });
+    const since = d => new Date(d + 'T12:00:00Z').toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+    $('#rHistNote').innerHTML = ch
+      ? `<span class="${ch.diff >= 0 ? 'up' : 'down'}">${ch.diff >= 0 ? '▲' : '▼'} ${esc(money(Math.abs(ch.diff), cur))} (${Math.abs(ch.pct)}%)</span> since ${esc(since(ch.since))}`
+      : `Cardside started tracking this card’s price on ${esc(since(all[0].date))}: ${esc(money(all[all.length - 1].price, cur))}. The chart fills in day by day.`;
+  }
+  $('#rHistRange').addEventListener('click', e => {
+    const b = e.target.closest('button[data-d]'); if (!b || !current) return;
+    histDays = +b.dataset.d; histFor = ''; loadHist(current);
+  });
 
   // Live eBay listings for this card (US): "On eBay now: 12 from $4.25" and the three cheapest, through your eBay Partner
   // Network links. Comes from /api/ebay (eBay's own API, needs keys in Cloudflare); hidden when that isn't set up or finds nothing.
@@ -1912,7 +2023,7 @@ if (typeof document !== 'undefined') {
   try { col = JSON.parse(localStorage.getItem(KEY) || '[]'); if (!Array.isArray(col)) col = []; } catch (e) { col = []; }
   // upgrade items saved by the first version
   col.forEach(x => { if (!x.refs && x.cardId) x.refs = [{ src: 'tcgdex', id: x.cardId }]; });
-  const saveCol = () => { try { localStorage.setItem(KEY, JSON.stringify(col)); } catch (e) { toast('Couldn’t save — storage is full or blocked.'); } };
+  const saveCol = () => { try { localStorage.setItem(KEY, JSON.stringify(col)); } catch (e) { toast('Couldn’t save — storage is full or blocked.'); } markBackupDirty(); };
 
   function priceFor(card, variantKey) {
     if (useCm(card)) {
@@ -2075,7 +2186,7 @@ if (typeof document !== 'undefined') {
   const WANT_KEY = 'card-scanner-wants';
   let wants = [];
   try { wants = JSON.parse(localStorage.getItem(WANT_KEY) || '[]'); if (!Array.isArray(wants)) wants = []; } catch (e) { wants = []; }
-  const saveWants = () => { try { localStorage.setItem(WANT_KEY, JSON.stringify(wants)); } catch (e) { toast('Couldn’t save — storage is full or blocked.'); } syncAlertsSoon(); };
+  const saveWants = () => { try { localStorage.setItem(WANT_KEY, JSON.stringify(wants)); } catch (e) { toast('Couldn’t save — storage is full or blocked.'); } syncAlertsSoon(); markBackupDirty(); };
   const isWanted = c => !!c && wants.some(w => sameRecent(w, c));
   // Change since the card was added (negative = cheaper); null when it can't be compared.
   const wantChange = w => num(w.addPrice) && num(w.price) && w.currency === w.addCurrency ? w.price - w.addPrice : null;
@@ -2418,6 +2529,72 @@ if (typeof document !== 'undefined') {
     toast('Added to your collection');
   });
 
+  /* ---------- Sharing: a card (its web page, which shows a picture preview), or the collection as a picture ---------- */
+  const SITE = 'https://cardside.app';
+  // Share through the phone's share sheet; without one, save the picture or copy the link.
+  async function shareOut({ title, text, url, file }) {
+    try {
+      if (file && navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ title, text: `${text} ${url}`, files: [file] }); return; }
+      if (!file && navigator.share) { await navigator.share({ title, text, url }); return; }
+    } catch (e) { if (e && e.name === 'AbortError') return; }
+    if (file) {
+      const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = file.name; document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 4000); toast('Picture saved: share it from your photos or downloads'); return;
+    }
+    try { await navigator.clipboard.writeText(`${text} ${url}`); toast('Link copied'); } catch (e) { toast('Couldn’t share from this browser'); }
+  }
+  $('#shareBtn').addEventListener('click', () => {
+    const c = current; if (!c) return;
+    const ref = (c.refs || []).find(r => r.src === 'tcgdex' && (!r.lang || r.lang === 'en'));
+    const p = $('#rSpin').hidden ? priceFor(c, currentVariant) : { price: null };
+    const name = `${c.name}${c.setName ? ' (' + c.setName + (c.number ? ' #' + c.number : '') + ')' : ''}`;
+    shareOut({ title: c.name, url: ref ? `${SITE}/cards/${encodeURIComponent(ref.id)}` : SITE + '/',
+      text: num(p.price) ? `${name} is worth about ${money(p.price, p.currency)}. Checked with Cardside, the free card scanner:` : `${name} on Cardside, the free card scanner:` });
+  });
+
+  // The collection as a picture: total value and the six most valuable cards.
+  const loadImg = src => new Promise(res => {
+    if (!src) return res(null);
+    const im = new Image(); im.crossOrigin = 'anonymous'; im.decoding = 'async';
+    const t = setTimeout(() => res(null), 5000);
+    im.onload = () => { clearTimeout(t); res(im); }; im.onerror = () => { clearTimeout(t); res(null); };
+    im.src = preferredImage(src);
+  });
+  function rrect(ctx, x, y, w, h, r) { ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath(); }
+  async function collectionPicture() {
+    const cur = mainCur(), n = cardCount();
+    const top = col.filter(x => x.currency === cur).sort((a, b) => (condValue(b) || 0) - (condValue(a) || 0)).slice(0, 6);
+    const W = 1080, H = 1350, cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+    const ctx = cv.getContext('2d'), font = (w, s) => `${w} ${s}px Geist, Inter, system-ui, -apple-system, sans-serif`;
+    const g = ctx.createLinearGradient(0, 0, W, H); g.addColorStop(0, '#B3132A'); g.addColorStop(1, '#4A0710');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = '#fff'; ctx.font = font(700, 44); ctx.fillText('Cardside', 72, 96);
+    ctx.globalAlpha = .8; ctx.font = font(500, 40); ctx.fillText('My Pokémon card collection', 72, 180); ctx.globalAlpha = 1;
+    ctx.font = font(700, 112); ctx.fillText(moneyZ(sumCur(cur), cur), 72, 298);
+    ctx.globalAlpha = .8; ctx.font = font(500, 38); ctx.fillText(`${n} ${n === 1 ? 'card' : 'cards'}`, 72, 352); ctx.globalAlpha = 1;
+    const imgs = await Promise.all(top.map(x => loadImg(x.image || thumbOf(x))));
+    const cw = 240, ch = Math.round(cw * 88 / 63), gx = 48, x0 = (W - (3 * cw + 2 * gx)) / 2, y0 = 410;
+    top.forEach((x, i) => {
+      const cx = x0 + (i % 3) * (cw + gx), cy = y0 + Math.floor(i / 3) * (ch + 84);
+      ctx.save(); rrect(ctx, cx, cy, cw, ch, 16); ctx.clip();
+      if (imgs[i]) ctx.drawImage(imgs[i], cx, cy, cw, ch); else { ctx.fillStyle = 'rgba(255,255,255,.15)'; ctx.fillRect(cx, cy, cw, ch); }
+      ctx.restore();
+      ctx.fillStyle = '#fff'; ctx.font = font(700, 32); ctx.textAlign = 'center';
+      ctx.fillText(money(condValue(x), x.currency), cx + cw / 2, cy + ch + 46); ctx.textAlign = 'left';
+    });
+    ctx.globalAlpha = .85; ctx.font = font(600, 36); ctx.fillText('Scan yours free at cardside.app', 72, H - 44); ctx.globalAlpha = 1;
+    return new Promise(res => cv.toBlob(b => res(b ? new File([b], 'my-cardside-collection.png', { type: 'image/png' }) : null), 'image/png'));
+  }
+  $('#shareCol').addEventListener('click', async e => {
+    if (!col.length) { toast('Add cards to your collection first'); return; }
+    const b = e.currentTarget; b.disabled = true;
+    try {
+      const file = await collectionPicture(), cur = mainCur(), n = cardCount();
+      await shareOut({ title: 'My Pokémon card collection', file, url: SITE + '/', text: `My Pokémon card collection is worth ${moneyZ(sumCur(cur), cur)} (${n} ${n === 1 ? 'card' : 'cards'}). Tracked free with Cardside:` });
+    } catch (err) { toast('Couldn’t make the picture'); }
+    finally { b.disabled = false; }
+  });
+
   $('#refreshAll').addEventListener('click', async e => {
     const b = e.currentTarget; if (!col.length) return;
     b.disabled = true; let done = 0, failed = 0, noPrice = 0;
@@ -2462,21 +2639,89 @@ if (typeof document !== 'undefined') {
   $('#importCol').addEventListener('click', () => {
     const t = window.prompt('Paste a backup you copied earlier:');
     if (!t) return;
+    try { const n = addBackupCards(JSON.parse(t)); toast(`Restored ${n} card${n === 1 ? '' : 's'}.`); }
+    catch (e) { toast('That doesn’t look like a backup.'); }
+  });
+
+  // Add cards from a backup (pasted text or a backup code) that aren't already in the collection. Returns how many.
+  function addBackupCards(arr) {
+    if (!Array.isArray(arr)) throw new Error('not a backup');
+    const ids = new Set(col.map(x => x.id));
+    const add = arr.filter(x => x && x.name && (x.refs || x.cardId) && !ids.has(x.id)).map(x => ({
+      id: String(x.id || Math.random()), name: String(x.name), set: String(x.set || ''), number: String(x.number || ''),
+      refs: (Array.isArray(x.refs) ? x.refs : [{ src: 'tcgdex', id: x.cardId }]).filter(r => r && (r.src === 'ptcg' || r.src === 'tcgdex') && r.id).map(r => ({ src: r.src, id: String(r.id), ...(LANGS.includes(r.lang) ? { lang: r.lang } : {}) })),
+      image: httpsOnly(x.image), thumb: httpsOnly(x.thumb),
+      price: num(+x.price), currency: x.currency === 'EUR' ? 'EUR' : 'USD', variant: x.variant ? String(x.variant) : null,
+      variantName: String(x.variantName || ''), checked: String(x.checked || ''),
+      qty: qtyOf(x), cond: condOf(x), graded: typeof x.graded === 'string' ? x.graded.slice(0, 20) : ''
+    }));
+    col = add.concat(col); saveCol(); renderCol();
+    return add.length;
+  }
+  // Same for wish-list cards.
+  function addBackupWants(arr) {
+    let n = 0;
+    for (const w of Array.isArray(arr) ? arr : []) {
+      if (!w || !w.name || !Array.isArray(w.refs) || isWanted(w)) continue;
+      wants.push({ refs: w.refs.filter(r => r && (r.src === 'ptcg' || r.src === 'tcgdex') && r.id).map(r => ({ src: r.src, id: String(r.id), ...(LANGS.includes(r.lang) ? { lang: r.lang } : {}) })),
+        name: String(w.name), number: String(w.number || ''), total: String(w.total || ''), setName: String(w.setName || ''), thumb: httpsOnly(w.thumb), image: httpsOnly(w.image),
+        lang: LANGS.includes(w.lang) ? w.lang : 'en', variant: w.variant ? String(w.variant) : null, addPrice: num(+w.addPrice), addCurrency: w.addCurrency === 'EUR' ? 'EUR' : (w.addCurrency ? 'USD' : null),
+        price: num(+w.price), currency: w.currency === 'EUR' ? 'EUR' : 'USD', pid: String(w.pid || ''), at: +w.at || Date.now(), checked: String(w.checked || '') });
+      n++;
+    }
+    if (n) saveWants();
+    return n;
+  }
+
+  /* ---------- Backup code: the collection and wish list saved on Cardside's server under a code, restorable on any phone ---------- */
+  const BK_KEY = 'card-scanner-backup';
+  let bk = {};
+  try { bk = JSON.parse(localStorage.getItem(BK_KEY) || '{}') || {}; } catch (e) { bk = {}; }
+  const saveBk = () => { try { localStorage.setItem(BK_KEY, JSON.stringify(bk)); } catch (e) {} };
+  const BK_EVERY = 864e5;   // automatic backups at most once a day (the free storage allows ~1,000 saves a day in all)
+  let bkCfgP = null;
+  const bkConfig = () => (bkCfgP = bkCfgP || fetch('/api/backup', { cache: 'no-store' }).then(r => r.ok ? r.json() : { configured: false }).catch(() => { bkCfgP = null; return { configured: false }; }));
+  async function paintBackup() {
+    const on = !!(await bkConfig()).configured;
+    $('#codeBackup').hidden = $('#codeRestore').hidden = !on;
+    $('#codeBackupNote').textContent = bk.code ? `${bk.code} · backed up ${bk.at ? shortDate(new Date(bk.at).toISOString()) : 'never'}${bk.dirty ? ', changes not backed up yet' : ''}. Tap to back up now`
+      : 'Save your collection and wish list online under a code, to restore on any phone';
+  }
+  async function backupNow(silent) {
+    const r = await fetch('/api/backup', { method: 'POST', keepalive: !!silent, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: bk.code || null, data: { col, wants } }) });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok || !d.code) throw new Error(d.error || 'backup failed');
+    const isNew = d.code !== bk.code;
+    bk = { code: d.code, at: Date.now(), dirty: false }; saveBk();
+    if (!silent) {
+      try { await navigator.clipboard.writeText(d.code); } catch (e) {}
+      toast(isNew ? `Backed up. Your code is ${d.code} (copied). Keep it somewhere safe.` : 'Backed up', isNew ? 9000 : 2600);
+    }
+    paintBackup();
+  }
+  function markBackupDirty() { if (bk.code && !bk.dirty) { bk.dirty = true; saveBk(); } }
+  async function autoBackup() {
+    if (!bk.code || !bk.dirty || Date.now() - (bk.at || 0) < BK_EVERY) return;
+    if (!(await bkConfig()).configured) return;
+    backupNow(true).catch(() => {});
+  }
+  document.addEventListener('visibilitychange', () => { if (document.hidden) autoBackup(); });
+  window.addEventListener('load', () => setTimeout(autoBackup, 8000));
+  $('#codeBackup').addEventListener('click', async e => {
+    const b = e.currentTarget; b.disabled = true;
+    try { await backupNow(false); } catch (err) { toast('Couldn’t back up. Check your connection and try again.'); }
+    finally { b.disabled = false; }
+  });
+  $('#codeRestore').addEventListener('click', async () => {
+    const t = window.prompt('Type your backup code, for example MAPLE-ORBIT-RIVER-42:');
+    if (!t) return;
     try {
-      const arr = JSON.parse(t);
-      if (!Array.isArray(arr)) throw 0;
-      const ids = new Set(col.map(x => x.id));
-      const add = arr.filter(x => x && x.name && (x.refs || x.cardId) && !ids.has(x.id)).map(x => ({
-        id: String(x.id || Math.random()), name: String(x.name), set: String(x.set || ''), number: String(x.number || ''),
-        refs: (Array.isArray(x.refs) ? x.refs : [{ src: 'tcgdex', id: x.cardId }]).filter(r => r && (r.src === 'ptcg' || r.src === 'tcgdex') && r.id).map(r => ({ src: r.src, id: String(r.id), ...(LANGS.includes(r.lang) ? { lang: r.lang } : {}) })),
-        image: httpsOnly(x.image), thumb: httpsOnly(x.thumb),
-        price: num(+x.price), currency: x.currency === 'EUR' ? 'EUR' : 'USD', variant: x.variant ? String(x.variant) : null,
-        variantName: String(x.variantName || ''), checked: String(x.checked || ''),
-        qty: qtyOf(x), cond: condOf(x)
-      }));
-      add.forEach(x => { x.graded = ''; });
-      col = add.concat(col); saveCol(); renderCol(); toast(`Restored ${add.length} card${add.length === 1 ? '' : 's'}.`);
-    } catch (e) { toast('That doesn’t look like a backup.'); }
+      const r = await fetch('/api/backup?code=' + encodeURIComponent(t.trim()), { cache: 'no-store' }), d = await r.json().catch(() => ({}));
+      if (!r.ok || !d.data) { toast(d.error || 'Couldn’t restore. Check the code and your connection.'); return; }
+      const n = addBackupCards(d.data.col), m = addBackupWants(d.data.wants);
+      bk = { code: d.code, at: Date.now(), dirty: !!(n || m) }; saveBk(); paintBackup();   // this phone now backs up to the same code
+      toast(`Restored ${n} ${n === 1 ? 'card' : 'cards'}${m ? ` and ${m} wish-list ${m === 1 ? 'card' : 'cards'}` : ''}.`);
+    } catch (err) { toast('Couldn’t restore. Check the code and your connection.'); }
   });
 
   /* ---------- Manual search ---------- */
@@ -2672,6 +2917,8 @@ if (typeof document !== 'undefined') {
     if (ok(cid)) showResult({ name: '', number: '', total: '', setName: '', image: '', thumb: '', refs: [{ src: 'tcgdex', id: cid }], partial: true, tcg: null, cm: null });
     else if (ok(sid)) openSetView(sid, 'allsets');
     else if (q.get('view') === 'wishlist') show('wants');
+    else if (q.get('view') === 'allsets') show('allsets');
+    else if (q.get('view') === 'scan') openCamera();
     if (cid || sid || q.get('view')) history.replaceState(null, '', location.pathname);
   } catch (e) {}
 })();

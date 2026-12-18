@@ -1,5 +1,5 @@
 // /cards/<TCGdex id>, e.g. /cards/sv01-245: one card's prices (every printing), where to buy it, and a link into the app.
-import { A, esc, money, validId, tcgdex, page, cta, notFound } from '../_lib/site.js';
+import { A, esc, money, validId, tcgdex, asset, page, cta, notFound } from '../_lib/site.js';
 
 export async function onRequestGet(ctx) {
   const id = ctx.params.id;
@@ -22,6 +22,12 @@ export async function onRequestGet(ctx) {
     ['eBay sold prices', A.affiliateUrl(A.ebayUrl(c, true), 'web')],
     ['Cardmarket', `https://www.cardmarket.com/en/Pokemon/Products/Search?searchString=${encodeURIComponent(c.name)}`]
   ].map(([n, u]) => `<a href="${esc(u)}" rel="nofollow sponsored noopener" target="_blank">${esc(n)} ↗</a>`).join('');
+  // Price history (data/hist/<set>.json): the last year, in US dollars when TCGplayer lists the card, else euros.
+  const hist = await asset(ctx, `/data/hist/${encodeURIComponent(setId)}.json`), hreg = top ? 'us' : 'eu', hcur = top ? 'USD' : 'EUR';
+  const hpts = A.histSeries(hist, id, hreg, 365), hch = A.histChange(hpts);
+  const histHtml = hpts.length > 1
+    ? `<h2>${esc(c.name)} price history</h2>${A.histSvg(hpts, { w: 640, h: 180, cur: hcur })}<p class="note">${hch.diff >= 0 ? 'Up' : 'Down'} ${esc(money(Math.abs(hch.diff), hcur))} (${Math.abs(hch.pct)}%) since ${esc(hch.since)}. ${top ? 'TCGplayer market price' : 'Cardmarket trend'}, main printing.</p>`
+    : hpts.length ? `<p class="note">Cardside started tracking this card’s price on ${esc(hpts[0].date)}; the price-history chart fills in day by day.</p>` : '';
   const care = A.affiliateUrl(A.amazonUrl(A.careQuery(top && top.best)), 'web');
 
   const title = `${c.name} ${num} ${c.setName} — price & value | Cardside`;
@@ -37,6 +43,7 @@ ${cta('Got this card?', 'Scan it with Cardside to check its value, track your co
 </div></div>
 ${usRows ? `<h2>TCGplayer prices (US)</h2><table><thead><tr><th>Printing</th><th class="n">Market</th><th class="n">Lowest listing</th><th class="n">Highest listing</th></tr></thead><tbody>${usRows}</tbody></table>` : ''}
 ${euRows ? `<h2>Cardmarket prices (Europe)</h2><table><thead><tr><th>Printing</th><th class="n">Trend</th><th class="n">30-day average</th><th class="n">Lowest listing</th></tr></thead><tbody>${euRows}</tbody></table>` : ''}
+${histHtml}
 <h2>More from ${esc(c.setName)}</h2><p><a href="/sets/${esc(encodeURIComponent(setId))}">See every card in ${esc(c.setName)} and the most valuable ones →</a></p>`;
   return page({ title, desc, path: `/cards/${encodeURIComponent(id)}`, body, image: c.image,
     crumbs: [['Cardside', '/'], ['All sets', '/sets'], [c.setName, `/sets/${encodeURIComponent(setId)}`], [c.name, `/cards/${encodeURIComponent(id)}`]] });

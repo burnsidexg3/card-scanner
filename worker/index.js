@@ -5,6 +5,8 @@ import * as setPage from './sets/[id].js';
 import * as cardPage from './cards/[id].js';
 import * as sitemap from './sitemap.xml.js';
 import * as ebay from './api/ebay.js';
+import * as graded from './api/graded.js';
+import * as backup from './api/backup.js';
 import * as alerts from './api/alerts/index.js';
 import * as alertMsg from './api/alerts/msg.js';
 import * as alertRun from './api/alerts/run.js';
@@ -12,7 +14,7 @@ import * as alertRun from './api/alerts/run.js';
 // [path pattern, module]; ":id" matches one path segment.
 const ROUTES = [
   ['/sets', setsIndex], ['/sets/', setsIndex], ['/sets/:id', setPage], ['/cards/:id', cardPage], ['/sitemap.xml', sitemap],
-  ['/api/ebay', ebay], ['/api/alerts', alerts], ['/api/alerts/msg', alertMsg], ['/api/alerts/run', alertRun]
+  ['/api/ebay', ebay], ['/api/graded', graded], ['/api/backup', backup], ['/api/alerts', alerts], ['/api/alerts/msg', alertMsg], ['/api/alerts/run', alertRun]
 ];
 export function match(pathname) {
   for (const [pat, mod] of ROUTES) {

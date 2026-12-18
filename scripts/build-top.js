@@ -2,6 +2,7 @@
 /* Builds the "top cards in a set" snapshot that the app loads instantly:
      data/sets.json          list of sets (only those with prices)
      data/top/<setId>.json   the most valuable cards in that set, for US (TCGplayer) and EU (Cardmarket)
+     data/hist/<setId>.json  price history: today's price for every card is added to it (see histAdd in app.js)
    Source: TCGdex (free, prices updated daily). pokemontcg.io used to be the source, but its prices went stale
    and it shuts down on 1 March 2027.
    Run:  node scripts/build-top.js              (all sets)
@@ -12,6 +13,7 @@ const { ptcgIdsFor, normName } = require('./set-ids.js');
 const TCGDEX = 'https://api.tcgdex.net/v2/en';
 const OUT = path.join(__dirname, '..', 'data');
 const KEEP = 12;   // cards kept per region
+const TODAY = new Date().toISOString().slice(0, 10);   // the price-history day (UTC)
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 async function get(url, tries = 5) {
@@ -61,6 +63,7 @@ function borrowImage(c, set) {
 
 (async () => {
   fs.mkdirSync(path.join(OUT, 'top'), { recursive: true });
+  fs.mkdirSync(path.join(OUT, 'hist'), { recursive: true });
   const only = process.argv.slice(2);
   const list = (await get(`${TCGDEX}/sets`)).filter(s => !only.length || only.includes(s.id));
   let old = []; try { old = JSON.parse(fs.readFileSync(path.join(OUT, 'sets.json'), 'utf8')).sets; } catch (e) {}
@@ -80,6 +83,11 @@ function borrowImage(c, set) {
       const file = { id: s.id, name: d.name, updated: new Date().toISOString(), count: cards.length, us: us.map(add), eu: eu.map(add), cards: keep };
       for (const c of keep) if (!c.image) borrowImage(c, d);
       fs.writeFileSync(path.join(OUT, 'top', s.id + '.json'), JSON.stringify(file));
+      // Price history: today's price for every card in the set, added to data/hist/<set>.json (one point a day).
+      const hf = path.join(OUT, 'hist', s.id + '.json');
+      let hist = null; try { hist = JSON.parse(fs.readFileSync(hf, 'utf8')); } catch (e) {}
+      hist = A.histAdd(hist, TODAY, new Map(cards.map(c => [c.refs[0].id, A.histPrices(c)])));
+      if (Object.keys(hist.us).length || Object.keys(hist.eu).length) fs.writeFileSync(hf, JSON.stringify(hist));
       if (keep.length) sets.push({ id: s.id, name: d.name, series: (d.serie && d.serie.name) || 'Other', releaseDate: d.releaseDate || '',
         total: (d.cardCount && (d.cardCount.official || d.cardCount.total)) || 0, symbol: d.symbol ? d.symbol + '.png' : '' });
     } catch (e) { failed.push(s.id); console.log('FAILED', s.id, e.message); }

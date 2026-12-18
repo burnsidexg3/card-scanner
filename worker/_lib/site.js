@@ -47,6 +47,7 @@ table{width:100%;border-collapse:collapse;font-size:14px;margin-top:8px}th,td{te
 .tile b{display:block;font-size:14px;margin-top:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.tile span{font-size:13px;color:var(--muted)}.tile .v{color:var(--ink);font-weight:700}
 .list{columns:2 260px;column-gap:24px;font-size:14px;padding:0;list-style:none}.list li{break-inside:avoid;padding:5px 0;border-bottom:1px solid var(--line)}.list a{text-decoration:none}.list .no{color:var(--dim);display:inline-block;min-width:52px}
 .sets a{display:flex;justify-content:space-between;gap:10px;padding:10px 12px;margin-top:6px;border-radius:12px;background:var(--surface);border:1px solid var(--line);text-decoration:none}.sets small{color:var(--dim)}
+.hchart{display:block;max-width:640px}.hchart .hl{fill:none;stroke:var(--up);stroke-width:2.5;stroke-linejoin:round}.hchart.down .hl{stroke:#F87171}.hchart .ha{fill:var(--up);opacity:.12}.hchart.down .ha{fill:#F87171}.hchart .ht{fill:var(--dim);font-size:11px}
 footer{max-width:960px;margin:0 auto;padding:24px 16px 40px;font-size:12px;color:var(--dim)}`;
 
 // A whole page. `crumbs`: [[label, href], …] for the breadcrumb trail and its structured data.
@@ -56,7 +57,7 @@ export function page({ title, desc, path, body, crumbs = [], status = 200, image
     itemListElement: crumbs.map(([n, h], i) => ({ '@type': 'ListItem', position: i + 1, name: n, item: SITE + h })) }).replace(/</g, '\\u003c')}</script>` : '';
   const html = `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${esc(title)}</title><meta name="description" content="${esc(desc)}"><link rel="canonical" href="${esc(url)}">
-<meta property="og:type" content="website"><meta property="og:site_name" content="Cardside"><meta property="og:title" content="${esc(title)}"><meta property="og:description" content="${esc(desc)}"><meta property="og:url" content="${esc(url)}">${image ? `<meta property="og:image" content="${esc(image)}">` : ''}
+<meta property="og:type" content="website"><meta name="twitter:card" content="summary_large_image"><meta property="og:site_name" content="Cardside"><meta property="og:title" content="${esc(title)}"><meta property="og:description" content="${esc(desc)}"><meta property="og:url" content="${esc(url)}">${image ? `<meta property="og:image" content="${esc(image)}">` : ''}
 <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png"><link rel="apple-touch-icon" href="/apple-touch-icon.png"><meta name="theme-color" content="#141416">
 <style>${CSS}</style>${ld}</head><body>
 <header class="top"><a class="brand" href="/"><img src="/icon-192.png" alt="">Cardside</a><nav><a href="/sets">All sets</a><a href="/">Scan a card</a></nav></header>

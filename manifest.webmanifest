@@ -1,13 +1,21 @@
 {
+  "id": "/",
   "name": "Cardside — Value Finding Card Scanner",
   "short_name": "Cardside",
-  "description": "Scan a Pokémon card and see its current market value.",
+  "description": "Scan a Pokémon card with your camera and see what it’s worth. Free, no sign-up: prices, collection value, set progress, wish list and price-drop alerts.",
+  "lang": "en",
+  "dir": "ltr",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",
   "background_color": "#9B111E",
   "theme_color": "#9B111E",
+  "categories": [
+    "utilities",
+    "shopping",
+    "entertainment"
+  ],
   "icons": [
     {
       "src": "icon-192.png",
@@ -26,6 +34,67 @@
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Scan a card",
+      "short_name": "Scan",
+      "url": "./?view=scan",
+      "icons": [
+        {
+          "src": "icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "Wish list",
+      "short_name": "Wish list",
+      "url": "./?view=wishlist",
+      "icons": [
+        {
+          "src": "icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "All sets",
+      "short_name": "Sets",
+      "url": "./?view=allsets",
+      "icons": [
+        {
+          "src": "icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    }
+  ],
+  "screenshots": [
+    {
+      "src": "screenshots/home.png",
+      "sizes": "1080x2340",
+      "type": "image/png",
+      "form_factor": "narrow",
+      "label": "Scan a card and see your collection value"
+    },
+    {
+      "src": "screenshots/card.png",
+      "sizes": "1080x2340",
+      "type": "image/png",
+      "form_factor": "narrow",
+      "label": "Prices for every printing, price history and where to buy"
+    },
+    {
+      "src": "screenshots/sets.png",
+      "sizes": "1080x2340",
+      "type": "image/png",
+      "form_factor": "narrow",
+      "label": "Every set, card by card, with what you own"
     }
   ]
 }

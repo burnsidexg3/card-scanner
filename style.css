@@ -475,3 +475,19 @@ svg{flex:none}
 .alertrow{display:flex;align-items:center;gap:12px;margin-top:14px;padding:12px 14px;border-radius:16px;background:var(--surface);box-shadow:inset 0 0 0 1px var(--line)}
 .alertrow>div{flex:1;display:flex;flex-direction:column;gap:2px}
 .alertrow .btn{flex:none;min-height:40px;padding:0 16px}
+.histpanel .hhead{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px}
+.chips.mini button{height:28px;padding:0 10px;font-size:12px}
+.hchart{display:block;overflow:visible}
+.hchart .hl{fill:none;stroke:var(--up);stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
+.hchart.down .hl{stroke:var(--down)}
+.hchart .ha{fill:var(--up);opacity:.12}
+.hchart.down .ha{fill:var(--down)}
+.hchart .ht{fill:var(--dim);font-size:8px}
+#rHistNote{margin:8px 0 0}
+#rHistNote .up{color:var(--up);font-weight:600}
+#rHistNote .down{color:var(--down);font-weight:600}
+.gchips{display:flex;flex-wrap:wrap;gap:8px}
+.gchips a{display:flex;flex-direction:column;padding:8px 12px;border-radius:12px;background:var(--surface2);box-shadow:inset 0 0 0 1px var(--line2);text-decoration:none;color:var(--ink);font-size:13px}
+.gchips a span{font-size:11px;color:var(--dim)}
+/* narrow phones: the result screen's top buttons stay on one row (Scan another becomes its icon) */
+@media (max-width: 420px){ #scanAgain .lbl{display:none} #scanAgain{width:42px;padding:0;justify-content:center} .rtopr{flex-wrap:nowrap} }

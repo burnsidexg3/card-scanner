@@ -558,3 +558,56 @@ test('Worker routes only its own paths and leaves the rest to the static site', 
   assert.match(cfg, /"name": "cardside-app"/);
   for (const p of ['/sets', '/sets/*', '/cards/*', '/sitemap.xml', '/api/*']) assert.ok(cfg.includes(`"${p}"`), p);
 });
+
+test('price history: add days, replace the same day, thin out old days, read a series', () => {
+  let h = A.histAdd(null, '2026-12-18', new Map([['sv01-245', { us: 58.89, eu: 48.56 }], ['sv01-001', { us: 0.09, eu: null }]]));
+  h = A.histAdd(h, '2026-12-19', new Map([['sv01-245', { us: 60, eu: 49 }], ['sv01-002', { us: 1, eu: 1 }]]));
+  h = A.histAdd(h, '2026-12-19', new Map([['sv01-245', { us: 61, eu: 49 }]]));   // same day again: replaced
+  assert.deepEqual(h.d, ['2026-12-18', '2026-12-19']);
+  assert.deepEqual(h.us['sv01-245'], [58.89, 61]);
+  assert.deepEqual(h.us['sv01-001'], [0.09, null]);
+  assert.deepEqual(h.us['sv01-002'], [null, 1]);
+  assert.equal(h.eu['sv01-001'], undefined);
+  const s = A.histSeries(h, 'sv01-245', 'us');
+  assert.deepEqual(s, [{ date: '2026-12-18', price: 58.89 }, { date: '2026-12-19', price: 61 }]);
+  assert.deepEqual(A.histChange(s), { from: 58.89, to: 61, diff: 2.11, pct: 3.6, since: '2026-12-18' });
+  assert.equal(A.histChange(s.slice(0, 1)), null);
+  assert.match(A.histSvg(s), /^<svg class="hchart up"/);
+  assert.equal(A.histSvg(s.slice(0, 1)), '');
+  // a year of days: the old part keeps Mondays only
+  let y = null;
+  for (let k = 0; k < 365; k++) y = A.histAdd(y, new Date(Date.UTC(2027, 0, 1) + k * 864e5).toISOString().slice(0, 10), new Map([['x', { us: k + 1, eu: null }]]));
+  assert.ok(y.d.length < 365 && y.d.length > A.HIST_DAILY);
+  assert.equal(y.d.length, y.us.x.length);
+  assert.ok(y.d.slice(0, y.d.length - A.HIST_DAILY).every(d => new Date(d + 'T00:00:00Z').getUTCDay() === 1));
+  assert.equal(A.histSeries(y, 'x', 'us', 30).length, 31);
+});
+
+test('graded eBay listings are grouped by grade, cheapest each, best grades first', async () => {
+  const E = await import('../worker/_lib/ebay.mjs');
+  const it = (title, price) => ({ title, price: { value: String(price), currency: 'USD' }, itemAffiliateWebUrl: 'https://www.ebay.com/itm/' + price + '?campid=5339285323' });
+  const g = E.gradedGroups({ itemSummaries: [
+    it('Charizard 4/102 Base Set PSA 10 GEM MINT', 9000), it('Charizard 4/102 Base Set PSA 10', 8500),
+    it('Charizard 4/102 Base Set PSA 9 Mint', 1500), it('Charizard 4/102 CGC 9.5', 1800),
+    it('1999 Pokemon Charizard Holo #4 BGS 8.5', 900), it('Beckett 9 Charizard 4/102', 1300),
+    it('Charizard 4/102 raw ungraded', 400), it('Charizard 4/102 PSA 10 lot of 3', 20000), it('Blastoise 2/102 PSA 10', 3000)
+  ] }, { num: '4' });
+  assert.deepEqual(g.map(x => `${x.label} ${x.from} ×${x.count}`), ['PSA 10 8500 ×2', 'CGC 9.5 1800 ×1', 'PSA 9 1500 ×1', 'BGS 9 1300 ×1']);
+  assert.match(g[0].url, /8500\?campid=5339285323$/);
+});
+test('Worker routes /api/graded', async () => {
+  const W = await import('../worker/index.js');
+  assert.ok(W.match('/api/graded'));
+});
+
+test('backup codes: made from words, typed loosely, checked strictly', async () => {
+  const B = await import('../worker/api/backup.js');
+  let k = 0; const code = B.newCode(n => (k++ * 37) % n);
+  assert.match(code, /^[A-Z]+-[A-Z]+-[A-Z]+-\d{2}$/);
+  assert.equal(B.normCode(' maple orbit  river 42 '), 'MAPLE-ORBIT-RIVER-42');
+  assert.equal(B.normCode('Maple-Orbit-River-07'), 'MAPLE-ORBIT-RIVER-07');
+  assert.equal(B.normCode('maple orbit 42'), null);
+  assert.equal(B.normCode('<script>'), null);
+  const W = await import('../worker/index.js');
+  assert.ok(W.match('/api/backup'));
+});
