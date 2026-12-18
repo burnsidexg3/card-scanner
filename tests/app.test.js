@@ -413,3 +413,45 @@ test('APP_VERSION (shown in Settings) matches the service worker VERSION', () =>
   const sw = require('fs').readFileSync(require('path').join(__dirname, '..', 'sw.js'), 'utf8');
   assert.equal(A.APP_VERSION, /const VERSION = '(v\d+)'/.exec(sw)[1]);
 });
+
+test('priceCheck flags prices worth checking against real sales', () => {
+  const now = Date.UTC(2026, 11, 17);
+  assert.match(A.priceCheck(null, false, '', now), /no market price/);
+  assert.equal(A.priceCheck({ market: 10, low: 8, best: 10 }, false, '2026-12-16', now), '');
+  assert.match(A.priceCheck({ market: 10, low: 8 }, false, '2026/11/01', now), /46 days/);
+  assert.match(A.priceCheck({ market: null, low: 5, best: 5 }, false, '2026-12-17', now), /listing price/);
+  assert.equal(A.priceCheck({ market: null, low: 0.5, best: 0.5 }, false, '2026-12-17', now), '');
+  assert.equal(A.priceCheck({ market: 0.12, low: 0.03 }, false, '2026-12-17', now), '');
+  assert.match(A.priceCheck({ market: 10, low: 4 }, false, '2026-12-17', now), /below the market/);
+  assert.match(A.priceCheck({ market: 10, low: 20 }, false, '2026-12-17', now), /above the market/);
+  assert.equal(A.priceCheck({ trend: 10, avg30: 11 }, true, '2026-12-17', now), '');
+  assert.match(A.priceCheck({ trend: 20, avg30: 10 }, true, '2026-12-17', now), /moved a lot/);
+});
+
+test('ebayUrl and printingHelp', () => {
+  const c = { name: 'Pikachu', number: '58', total: 102, setName: 'Base Set' };
+  assert.equal(A.ebayUrl(c), 'https://www.ebay.com/sch/i.html?_nkw=Pikachu%2058%2F102%20Base%20Set');
+  assert.match(A.ebayUrl(c, true), /LH_Sold=1&LH_Complete=1$/);
+  assert.match(A.printingHelp(['Holo', 'Reverse holo']), /Reverse holo: .*\. Holo: only the picture/);
+  assert.match(A.printingHelp(['Normal', '1st Edition']), /1st Edition/);
+  assert.equal(A.printingHelp(['Normal']), '');
+});
+
+test('set progress: which saved cards belong to which set', () => {
+  assert.equal(A.tcgdexSetId('sv01-245'), 'sv01');
+  assert.equal(A.tcgdexSetId('tk-xy-p-5'), 'tk-xy-p');
+  assert.equal(A.tcgdexSetId('me02.5-010'), 'me02.5');
+  const names = new Map([['sv01', 'Scarlet & Violet'], ['base1', 'Base Set']]);
+  const col = [
+    { refs: [{ src: 'tcgdex', id: 'sv01-245' }], name: 'Gardevoir ex', number: '245/198', set: 'Scarlet & Violet' },
+    { refs: [{ src: 'ptcg', id: 'base1-58' }], name: 'Pikachu', number: '58/102', set: 'Base Set' },   // old save: placed by set name
+    { refs: [{ src: 'tcgdex', id: 'sv01-001', lang: 'ja' }], name: 'X', number: '1', set: 'Scarlet & Violet' },   // Japanese: skipped
+    { refs: [{ src: 'ptcg', id: 'zz-1' }], name: 'Y', number: '1', set: 'Unknown set' }
+  ];
+  const o = A.ownedBySet(col, names);
+  assert.deepEqual([...o.keys()].sort(), ['base1', 'sv01']);
+  assert.ok(A.ownsCard(o.get('sv01'), { id: 'sv01-245', localId: '245', name: 'Gardevoir ex' }));
+  assert.ok(A.ownsCard(o.get('base1'), { id: 'base1-58', localId: '58', name: 'Pikachu' }));
+  assert.ok(!A.ownsCard(o.get('base1'), { id: 'base1-4', localId: '4', name: 'Charizard' }));
+  assert.ok(!A.ownsCard(o.get('sv01'), { id: 'sv01-001', localId: '001', name: 'Pineco' }));
+});

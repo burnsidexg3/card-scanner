@@ -1,7 +1,7 @@
 'use strict';
 /* Offline support: keep the app itself and the text-reader files so the page opens without a connection.
    Price lookups always go to the network (stale prices would be misleading), so they are never cached. */
-const VERSION = 'v39';
+const VERSION = 'v40';
 const SHELL = `card-scanner-shell-${VERSION}`;
 const LIBS = `card-scanner-libs-${VERSION}`;
 const FILES = ['./', 'index.html', 'app.js', 'style.css', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png', 'icon-maskable-512.png', 'favicon-32.png', 'privacy.html'];

@@ -17,9 +17,11 @@ Context for Claude Code sessions working on this repo. Read this first.
 - **Storage (localStorage, all on the device):**
   - `card-scanner-collection-v1`: the collection (condition, quantity, `graded`, `prevPrice`/`prevChecked` for the "since last update" change)
   - `card-scanner-recent`: recent scans (duplicates removed by ref id or name + number + language)
+  - `card-scanner-wants`: want list (refs, name, number, total, setName, `addPrice`/`addCurrency` when added, latest `price`, `checked`); prices re-checked once a day and when the list opens
+  - `card-scanner-binder`: binder-mode stack waiting to be added (`{ card, p, how, at }`)
   - `card-scanner-theme` (dark/light/auto), `card-scanner-region` (us/eu), `cs_scanlog` (scan log in Settings), plus short-lived price/set caches
   - **Never rename these keys** without a migration: people's saved collections live there.
-- **UI (v2 design):** tabs Home / Explore / Collection / Settings, with the scan button in the middle of the tab bar; Camera and Result are full screens. Dark by default. Home has the scan hero at the top, then collection value with change, most valuable card + Top 10, and recent scans.
+- **UI (v2 design):** tabs Home / Explore / Collection / Settings, with the scan button in the middle of the tab bar; Camera and Result are full screens. Dark by default. Home has the scan hero at the top, then collection value with change, most valuable card + Top 10, and recent scans. Collection links to **Set progress** (`ownedBySet`: saved cards placed in TCGdex sets by id or set name; a set page lists every card with owned / missing and a want-list heart), the **Want list** (price change since added; home tile when one got cheaper) and **Scan a stack** (binder mode: `binderAdd` in `present()`, the same card isn't added again until the box has been empty). The result screen asks "Which one is yours?" with each printing's price, and `priceCheck` shows a "Check sold prices on eBay" nudge (affiliate, `customid=soldcheck`) when the price may be off.
 
 ## GitHub Actions (they push to `main` too)
 - `refresh-top.yml`: daily, commits "Refresh top cards data".

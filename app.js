@@ -3,7 +3,7 @@
    Price source: TCGdex (free, no key), with pokemontcg.io as an extra until it shuts down. Everything runs in the browser. */
 
 // The app's version, shown at the bottom of Settings. Keep it equal to VERSION in sw.js (a test checks).
-const APP_VERSION = 'v39';
+const APP_VERSION = 'v40';
 const PTCG = 'https://api.pokemontcg.io/v2';
 const TCGDEX = 'https://api.tcgdex.net/v2/en';
 const PTCG_END = Date.UTC(2027, 2, 1);   // pokemontcg.io stops answering then (it moved to the paid Scrydex)
@@ -229,6 +229,66 @@ function tcgplayerUrl(c, variantKey, fallback = '') {
   if (fallback) return fallback;
   const q = c ? `${c.name} ${c.number || ''} ${c.setName || ''}`.replace(/\s+/g, ' ').trim() : '';
   return `https://www.tcgplayer.com/search/pokemon/product?productLineName=pokemon&q=${encodeURIComponent(q)}`;
+}
+
+// ---- Set progress ----
+// A TCGdex card id is "<set id>-<number>" (set ids can contain dashes: "tk-xy-p-5" is card 5 of set "tk-xy-p").
+const tcgdexSetId = id => { const s = String(id || ''), k = s.lastIndexOf('-'); return k > 0 ? s.slice(0, k) : ''; };
+const normSetName = t => String(t || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+// Which (English) TCGdex set each saved card is in, and which of the set's cards are owned. A saved card is placed by its
+// TCGdex id, or failing that by its set name. `setNames`: Map of TCGdex set id -> name. Returns Map set id -> { ids, keys }.
+function ownedBySet(col, setNames) {
+  const byName = new Map();
+  for (const [id, n] of setNames) if (!byName.has(normSetName(n))) byName.set(normSetName(n), id);
+  const out = new Map();
+  for (const x of col || []) {
+    if ((x.refs || []).some(r => r.lang && r.lang !== 'en')) continue;
+    const ref = (x.refs || []).find(r => r.src === 'tcgdex');
+    const sid = ref ? tcgdexSetId(ref.id) : byName.get(normSetName(x.set));
+    if (!sid) continue;
+    if (!out.has(sid)) out.set(sid, { ids: new Set(), keys: new Set() });
+    const o = out.get(sid);
+    if (ref) o.ids.add(ref.id);
+    o.keys.add(artKey(x.name, String(x.number || '').split('/')[0]));
+  }
+  return out;
+}
+// Is this card of the set (TCGdex brief: { id, localId, name }) in the collection?
+const ownsCard = (o, card) => !!o && (o.ids.has(card.id) || o.keys.has(artKey(card.name, card.localId)));
+
+// eBay search for this card: active listings, or (sold = true) what it actually sold for.
+function ebayUrl(c, sold = false) {
+  const q = `${c.name} ${c.number || ''}${c.total ? '/' + c.total : ''} ${c.setName || ''} ${c.graded || ''}`.replace(/\s+/g, ' ').trim();
+  return `https://www.ebay.com/sch/i.html?_nkw=${encodeURIComponent(q)}${sold ? '&LH_Sold=1&LH_Complete=1' : ''}`;
+}
+
+// Reasons to double-check a listed price against real sales ('' when it looks fine). `v` is the chosen printing's
+// TCGplayer variant (US) or Cardmarket entry (EU); `updated` is the source's price date.
+function priceCheck(v, eu, updated, now = Date.now()) {
+  if (!v) return 'There’s no market price for this card yet.';
+  const days = updated && priceDate(updated) ? Math.floor((now - priceDate(updated)) / 864e5) : 0;
+  if (days > 10) return `This price hasn’t been updated for ${days} days.`;
+  if (eu) {
+    const t = v.trend || v.avg;
+    if (t >= 5 && v.avg30 && Math.abs(t / v.avg30 - 1) > 0.4) return 'The price has moved a lot this month.';
+    return '';
+  }
+  // Cheap cards (bulk) always have odd listings, so the spread only matters from a few dollars up.
+  if (v.market == null) return (v.best || 0) >= 2 ? 'No recent TCGplayer sales: this is a listing price, not a sale price.' : '';
+  if (v.market < 5) return '';
+  if (v.low && v.low < v.market * 0.6) return 'Listings start well below the market price.';
+  if (v.low && v.low > v.market * 1.6) return 'Even the cheapest listing is well above the market price.';
+  return '';
+}
+
+// How to tell the printings apart, for the ones on offer (names come from variantName and printingLabel).
+function printingHelp(names) {
+  const all = names.join(' ').toLowerCase(), tips = [];
+  if (/reverse/.test(all)) tips.push('Reverse holo: the card shines everywhere except the picture');
+  if (/holo/.test(all.replace(/reverse holo/g, ''))) tips.push('Holo: only the picture shines');
+  if (/1st/.test(all)) tips.push('1st Edition: a small black “Edition 1” stamp just below the picture on the left');
+  if (/shadowless/.test(all)) tips.push('Shadowless: no shadow along the right edge of the picture box');
+  return tips.length ? tips.join('. ') + '.' : '';
 }
 
 const cardKey = c => `${String(c.name).toLowerCase().replace(/[^a-z0-9]/g, '')}|${bareNumber(c.number)}|${totalDigits(c.total)}`;
@@ -641,7 +701,7 @@ function warpQuad(p, w, h, q, dw, dh) {
 }
 
 if (typeof module !== 'undefined') {
-  module.exports = { APP_VERSION, scoreArt, artConfirm, artKey, artPlaces, ART_CONFIRM_N, findQuad, warpQuad, fitLine, ART_W, ART_H, ART_DIM, describeCard, artIndex, matchArt, editDistance, nameScore, rankByName, imageAlternates, preferredImage, splitQuery,  topPrice, topCards, cleanDigits, parseNumber, numberVariants, bareNumber, nameWords, variantName, fromTcgdex, fromPtcg,
+  module.exports = { APP_VERSION, tcgdexSetId, ownedBySet, ownsCard, ebayUrl, priceCheck, printingHelp, scoreArt, artConfirm, artKey, artPlaces, ART_CONFIRM_N, findQuad, warpQuad, fitLine, ART_W, ART_H, ART_DIM, describeCard, artIndex, matchArt, editDistance, nameScore, rankByName, imageAlternates, preferredImage, splitQuery,  topPrice, topCards, cleanDigits, parseNumber, numberVariants, bareNumber, nameWords, variantName, fromTcgdex, fromPtcg,
     mergeCards, priceDate, matchNumber, matchName, ptcgQuery, cardKey, regionFromLangs, cmList, AFFILIATE, affiliateOn, affiliateUrl, tcgplayerUrl, condValue, unitValue, qtyOf, condOf, toCsv,
     parseSetCodes, narrowBySet, adaptiveBinarize, sharpness, tallyVote, parseSlabLabel, narrowBySetName };
 }
@@ -661,7 +721,7 @@ if (typeof document !== 'undefined') {
     clearTimeout(toast.t); toast.t = setTimeout(() => { el.hidden = true; }, ms);
   }
   const TABS = ['home', 'explore', 'collection', 'settings'];
-  const SUBPAGES = { recents: 'home', top10: 'explore' };   // pages opened from a tab; the tab bar stays and highlights their parent
+  const SUBPAGES = { recents: 'home', top10: 'explore', sets: 'collection', setview: 'collection', wants: 'collection', binder: 'collection' };   // pages opened from a tab; the tab bar stays and highlights their parent
   let lastTab = 'home';
   function show(view) {
     for (const v of [...TABS, ...Object.keys(SUBPAGES), 'camera', 'result']) $('#' + v).hidden = v !== view;
@@ -676,6 +736,10 @@ if (typeof document !== 'undefined') {
       if (view === 'collection') renderCol();
       if (view === 'recents') renderRecents();
       if (view === 'settings') renderLog();
+      if (view === 'sets') renderSets();
+      if (view === 'binder') renderBinder();
+      if (view === 'setview') renderSetView();
+      if (view === 'wants') { renderWants(); refreshWants(); }
     }
     window.scrollTo(0, 0);
     document.querySelectorAll('.tabview').forEach(v => { v.scrollTop = 0; });
@@ -908,6 +972,8 @@ if (typeof document !== 'undefined') {
 
   async function openCamera() {
     show('camera');
+    binder.on = binder.next; binder.next = false; binder.needEmpty = false;
+    $('#camera').classList.toggle('binder', binder.on); $('#binderDone').hidden = !binder.on; paintBinderCount();
     loadArt();   // the artwork index (for picture matching and checking number reads) loads while the camera warms up
     $('#camPicker').innerHTML = ''; $('#camera').classList.remove('picking'); $('#freeze').hidden = true; setGuide('searching'); $('#camType').hidden = false; $('#camShot').hidden = false;
     camMode(false); setSteps(0);
@@ -966,7 +1032,8 @@ if (typeof document !== 'undefined') {
 
   // Scanning works from a still picture: watch for the card lining up and holding steady, take a snapshot, freeze it,
   // and do all the reading on that picture, so nobody has to hold the card while the camera focuses.
-  let snapEl = null, steadyN = 0, nearlyN = 0, prevLook = null, coolUntil = 0;
+  let snapEl = null, steadyN = 0, nearlyN = 0, prevLook = null, coolUntil = 0, busyAvg = 0;
+  const BUSY_T = 6;   // busyness above which the background tip shows (fake camera: plain table 0, noisy wood grain 11)
   const SRC = () => snapEl || $('#video');
   const srcW = v => v.videoWidth || v.width, srcH = v => v.videoHeight || v.height;
   function takeSnap() {
@@ -1035,10 +1102,17 @@ if (typeof document !== 'undefined') {
       const i = (y * LK_W + x) * 4; cnt++; lum += g[y * LK_W + x];
       if (p[i] >= 250 && p[i + 1] >= 250 && p[i + 2] >= 250) glare++;
     }
+    // How busy the surface around the box is (mean brightness change between neighbouring pixels, outside the card's edges):
+    // wood grain, patterned cloth or clutter hide the card's edges.
+    let busy = 0, bn = 0;
+    for (let y = 1; y < LK_H - 1; y++) for (let x = 1; x < LK_W - 1; x++) {
+      if (x > x0 - o - 3 && x < x1 + o + 3 && y > y0 - o - 3 && y < y1 + o + 3) continue;
+      const i = y * LK_W + x; busy += Math.abs(g[i + 1] - g[i - 1]) + Math.abs(g[i + LK_W] - g[i - LK_W]); bn++;
+    }
     let diff = 99;
     if (prevLook) { diff = 0; for (let i = 0; i < g.length; i++) diff += Math.abs(g[i] - prevLook[i]); diff /= g.length; }
     prevLook = g;
-    return { edges, diff, sharp: sharpness(g, LK_W, LK_H), glare: glare / cnt, lum: lum / cnt };
+    return { edges, diff, sharp: sharpness(g, LK_W, LK_H), glare: glare / cnt, lum: lum / cnt, busy: bn ? busy / bn : 0 };
   }
   async function loop() {
     if (!scanning) return;
@@ -1049,6 +1123,8 @@ if (typeof document !== 'undefined') {
         const lk = lookAtGuide();
         if (lk) {
           bestSharp = Math.max(lk.sharp, bestSharp * 0.98);
+          busyAvg = busyAvg * 0.8 + lk.busy * 0.2;
+          if (DEBUG) window._lk = { ...lk, busyAvg };
           const e = lk.edges, weak = Object.keys(e).filter(k => e[k] < 0.6);
           const still = lk.diff < 4, sharp = lk.sharp >= bestSharp * 0.8;
           const light = lk.glare > 0.12 ? 'Glare on the card — tilt it a little'
@@ -1058,8 +1134,11 @@ if (typeof document !== 'undefined') {
           if (weak.length && nearlyN >= 3) { nearlyN = 0; steadyN = 0; await analyseSnap(false); }
           else if (weak.length) {
             steadyN = 0; setGuide('searching');
+            if (weak.length === 4) binder.needEmpty = false;   // binder mode: the last card was taken away
             const none = weak.length === 4, tip = none ? 'Put a card in the box' : `Line up the ${weak.join(' and ')} edge${weak.length > 1 ? 's' : ''} of the card with the box`;
-            camStatus(none ? 'Line up the card' : 'Almost — fit the card to the box', !none && light ? light : tip);
+            // A busy surface is the usual reason an edge won't show: after a few seconds, suggest a plain one.
+            const busyTip = !none && busyAvg > BUSY_T && Date.now() - startedAt > 4000 ? 'Busy background — a plain, dark surface works best' : '';
+            camStatus(none ? 'Line up the card' : 'Almost — fit the card to the box', !none && (light || busyTip) || tip);
             await liveStep();
           } else if (!still || !sharp) { steadyN = 0; setGuide('reading'); camStatus(still ? 'Focusing…' : 'Lined up — hold it a moment', light || 'Taking a picture when it’s steady and sharp'); await liveStep(); }
           else if (++steadyN >= 4) { steadyN = 0; await analyseSnap(false); }
@@ -1522,6 +1601,7 @@ if (typeof document !== 'undefined') {
     const shown = cards.map(c => `${c.name} ${c.setName || ''} #${c.number || ''}`.trim()).slice(0, 6);
     if (rec) { rec.method = how; rec.shown = shown; }
     else { lastRec = { t: Date.now(), live: true, th: thumb($('#freeze'), 0, 0, $('#freeze').width || 1, $('#freeze').height || 1, 110), fl: '', method: 'live · ' + how, shown, ms: Date.now() - startedAt }; scanLog.unshift(lastRec); saveLog(); }
+    if (binder.on && cards.length === 1) { binderAdd(cards[0], how); return; }
     setGuide('found'); $('#camType').hidden = true; $('#camShot').hidden = true;
     $('#camera').classList.add('picking');   // the bottom button bar would sit on top of the choices and swallow taps
     setSteps(3);
@@ -1530,7 +1610,7 @@ if (typeof document !== 'undefined') {
       showFound(cards[0], how);
     } else {
       camStatus('Which one is yours?', `${cards.length} cards match ${what}`, false);
-      renderPicker($('#camPicker'), cards, c => { mark('picked ' + c.name); closeCamera(); showResult(c, undefined, true); });
+      renderPicker($('#camPicker'), cards, c => { mark('picked ' + c.name); if (binder.on) { binderAdd(c, how); return; } closeCamera(); showResult(c, undefined, true); });
       const no = document.createElement('button');   // appended (not re-rendered) so the pictures above don't reload and flicker
       no.type = 'button'; no.id = 'camPickNo'; no.className = 'pickno'; no.textContent = 'None of these — keep scanning';
       $('#camPicker').appendChild(no);
@@ -1599,8 +1679,8 @@ if (typeof document !== 'undefined') {
     const tok = ++showTok;
     current = card; currentVariant = preferVariant || null;
     rCond = 'NM'; rQty = 1; rBest = null; paintYours();
-    $('#saveMsg').textContent = ''; $('#saveLabel').textContent = 'Add to collection'; $('#rTable').innerHTML = ''; $('#rVariants').innerHTML = ''; $('#rLinks').innerHTML = ''; $('#rUpdated').textContent = '';
-    $('#rName').textContent = card.name || ''; paintChips(card);
+    $('#saveMsg').textContent = ''; $('#saveLabel').textContent = 'Add to collection'; $('#rTable').innerHTML = ''; $('#rVariants').innerHTML = ''; $('#rVariantsWrap').hidden = true; $('#rCheck').hidden = true; $('#rLinks').innerHTML = ''; $('#rUpdated').textContent = '';
+    $('#rName').textContent = card.name || ''; paintChips(card); paintWantBtn();
     $('#rImg').src = card.image || card.thumb || ''; $('#rImg').alt = card.name || '';
     resultLoading(true);
     const base = card.partial ? null : card;
@@ -1654,11 +1734,9 @@ if (typeof document !== 'undefined') {
   }
 
   function renderLinks(c) {
-    const q = `${c.name} ${c.number || ''}${c.total ? '/' + c.total : ''} ${c.setName || ''} ${c.graded || ''}`.replace(/\s+/g, ' ').trim();
-    const qs = encodeURIComponent(q);
     $('#rLinks').innerHTML = [
       ['TCGplayer', affiliateUrl(tcgplayerUrl(c, currentVariant, AFFILIATE.tcgplayerImpact ? '' : c.tcg && c.tcg.url), 'result')],
-      ['eBay', affiliateUrl(`https://www.ebay.com/sch/i.html?_nkw=${qs}`, 'result')],
+      ['eBay', affiliateUrl(ebayUrl(c), 'result')],
       ['Cardmarket', (c.cm && c.cm.url) || `https://www.cardmarket.com/en/Pokemon/Products/Search?searchString=${encodeURIComponent(c.name)}`]
     ].filter(([n]) => !(REGION === 'us' && n === 'Cardmarket') && !(REGION === 'eu' && n === 'TCGplayer'))
       .map(([n, u]) => `<a href="${esc(u)}" target="_blank" rel="noopener sponsored">${n} ↗</a>`).join('');
@@ -1694,9 +1772,17 @@ if (typeof document !== 'undefined') {
         : 'Use the links below to find this card for sale.';
     }
 
-    $('#rVariants').innerHTML = opts.length > 1 ? opts.map(x =>
-      `<button type="button" data-k="${esc(x.key)}" aria-pressed="${x.key === (v && v.key)}">${esc(x.name || 'Standard')}</button>`).join('') : '';
+    // Several printings: ask which one they have, with each one's price, since the price can differ a lot between them.
+    $('#rVariants').innerHTML = opts.length > 1 ? opts.map(x => {
+      const pr = eu ? (x.trend || x.avg) : x.best;
+      return `<button type="button" data-k="${esc(x.key)}" aria-pressed="${x.key === (v && v.key)}">${esc(x.name || 'Standard')}${pr ? `<span class="vp">${esc(money(pr, eu ? 'EUR' : 'USD'))}</span>` : ''}</button>`;
+    }).join('') : '';
     $('#rVariantsWrap').hidden = opts.length < 2;
+    $('#rVarHelp').textContent = opts.length > 1 ? printingHelp(opts.map(x => x.name || '')) : '';
+    // Nudge to check real sales when the listed price may be off (the button is an eBay sold-listings search).
+    const why = c.graded ? '' : priceCheck(v, eu, eu ? c.cm && c.cm.updated : c.tcg && c.tcg.updated);
+    $('#rCheck').hidden = !why;
+    if (why) { $('#rCheckWhy').textContent = why; $('#rCheckBtn').href = affiliateUrl(ebayUrl(c, true), 'soldcheck'); }
     paintYours();
 
     const rows = [];
@@ -1720,6 +1806,7 @@ if (typeof document !== 'undefined') {
     $('#rUpdated').textContent = (upd.length ? 'Last updated: ' + upd.join(' · ') : '') +
       (c.graded ? `${upd.length ? ' · ' : ''}Graded ${c.graded}: the prices above are for ungraded cards, so check the listings below.` : '');
     renderLinks(c);
+    paintWantBtn();
   }
 
   // Low–high listing range with the market price marked.
@@ -1814,6 +1901,7 @@ if (typeof document !== 'undefined') {
     let list = col.filter(keep);
     if (cSort === 'value') list = list.slice().sort((a, b) => (condValue(b) || 0) - (condValue(a) || 0));
     else if (cSort === 'name') list = list.slice().sort((a, b) => String(a.name).localeCompare(String(b.name)));
+    setsNote();
     $('#cEmpty').hidden = col.length > 0;
     $('#cNone').hidden = !col.length || list.length > 0;
     $('#items').innerHTML = list.map(x => {
@@ -1851,6 +1939,14 @@ if (typeof document !== 'undefined') {
       $('#hTopVal').textContent = money(condValue(top), top.currency);
       $('#hTop').dataset.id = top.id;
     }
+
+    // Want-list cards that got cheaper since they were added (prices are checked once a day, and when the list is opened).
+    const drops = wants.filter(w => (wantChange(w) || 0) < -0.005);
+    $('#hWants').hidden = !drops.length;
+    if (drops.length) $('#hWantsName').textContent = drops.length === 1 ? `${drops[0].name} got cheaper` : `${drops.length} cards got cheaper`;
+
+    const bn = binder.items.length;
+    $('#hStack .mlabel').textContent = bn ? `${bn} ${bn === 1 ? 'card' : 'cards'} waiting in your stack · tap to see` : 'Binder mode: scan card after card, see the total';
 
     $('#hRecentWrap').hidden = !recent.length;
     $('#hRecent').innerHTML = recent.slice(0, 10).map((x, i) => `<button type="button" class="rcard" data-r="${i}">${img(x.thumb || x.image, '')}<b>${esc(x.name)}</b><span>${esc(x.price != null ? money(x.price, x.currency) : x.setName)}</span></button>`).join('');
@@ -1916,23 +2012,251 @@ if (typeof document !== 'undefined') {
   $('#iBackdrop').addEventListener('click', closeSheet);
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#itemSheet').hidden) closeSheet(); });
 
+  /* ---------- Want list (stored in this browser): cards you're after, with the price when you added them ---------- */
+  const WANT_KEY = 'card-scanner-wants';
+  let wants = [];
+  try { wants = JSON.parse(localStorage.getItem(WANT_KEY) || '[]'); if (!Array.isArray(wants)) wants = []; } catch (e) { wants = []; }
+  const saveWants = () => { try { localStorage.setItem(WANT_KEY, JSON.stringify(wants)); } catch (e) { toast('Couldn’t save — storage is full or blocked.'); } };
+  const isWanted = c => !!c && wants.some(w => sameRecent(w, c));
+  // Change since the card was added (negative = cheaper); null when it can't be compared.
+  const wantChange = w => num(w.addPrice) && num(w.price) && w.currency === w.addCurrency ? w.price - w.addPrice : null;
+  function toggleWant(c, p) {
+    if (isWanted(c)) { wants = wants.filter(w => !sameRecent(w, c)); saveWants(); return false; }
+    const pr = p && num(p.price) ? p : null;
+    wants.unshift({ refs: c.refs || [], name: c.name, number: c.number || '', total: c.total || '', setName: c.setName || '', thumb: c.thumb || '', image: c.image || '',
+      lang: c.lang || 'en', variant: pr ? pr.variant : null, addPrice: pr ? pr.price : null, addCurrency: pr ? pr.currency : null,
+      price: pr ? pr.price : null, currency: pr ? pr.currency : null, pid: (c.tcg && c.tcg.pid) || '', at: Date.now(), checked: today() });
+    saveWants(); return true;
+  }
+  function paintWantBtn() {
+    const on = isWanted(current);
+    $('#wantBtn').setAttribute('aria-pressed', String(on));
+    $('#wantBtn').setAttribute('aria-label', on ? 'Remove from want list' : 'Add to want list');
+  }
+  $('#wantBtn').addEventListener('click', () => {
+    if (!current) return;
+    const on = toggleWant(current, $('#rSpin').hidden ? priceFor(current, currentVariant) : null);
+    paintWantBtn(); toast(on ? 'Added to your want list' : 'Removed from your want list');
+  });
+
+  function wantLinks(w) {
+    const c = { ...w, tcg: w.pid ? { pid: w.pid, variants: [] } : null };
+    return [
+      REGION === 'eu' ? ['Cardmarket', `https://www.cardmarket.com/en/Pokemon/Products/Search?searchString=${encodeURIComponent(w.name)}`] : ['TCGplayer', affiliateUrl(tcgplayerUrl(c, null), 'wants')],
+      ['eBay', affiliateUrl(ebayUrl(w), 'wants')]
+    ].map(([n, u]) => `<a href="${esc(u)}" target="_blank" rel="noopener sponsored">${n} ↗</a>`).join('');
+  }
+  function renderWants() {
+    $('#wantsEmpty').hidden = wants.length > 0;
+    $('#wantAff').hidden = !wants.length || !affiliateOn();
+    $('#wantList').innerHTML = wants.map((w, i) => {
+      const d = wantChange(w);
+      const ch = d == null || Math.abs(d) < 0.005 ? '' : d < 0
+        ? ` <span class="drop">▼ ${esc(money(-d, w.currency))} cheaper</span>` : ` <span class="rise">▲ ${esc(money(d, w.currency))}</span>`;
+      return `<div class="wantrow" data-w="${i}">
+        <button type="button" class="wimg" data-open="${i}" aria-label="See prices for ${esc(w.name)}">${img(w.thumb || w.image)}</button>
+        <div><div class="wn">${esc(w.name)}</div><div class="wm">${esc([w.setName, w.number && '#' + w.number + (w.total ? '/' + w.total : '')].filter(Boolean).join(' · '))}</div>
+          <div class="wp">${num(w.price) ? esc(money(w.price, w.currency)) : 'No price yet'}${ch}</div>
+          <div class="wb">${wantLinks(w)}</div></div>
+        <button type="button" class="wx" data-x="${i}" aria-label="Remove ${esc(w.name)} from want list">×</button></div>`;
+    }).join('');
+  }
+  // Check every wanted card's price (one at a time; each is a single quick request).
+  let wantsTok = 0;
+  async function refreshWants() {
+    const tok = ++wantsTok; let n = 0;
+    for (const w of wants.slice()) {
+      if (tok !== wantsTok) return;
+      $('#wantsMsg').textContent = `Checking prices ${++n} of ${wants.length}…`;
+      try {
+        const c = await refreshCard(w.refs || [], null, w);
+        w.checked = today();
+        if (!c) { saveWants(); continue; }
+        for (const r of c.refs) if (!w.refs.some(q => q.src === r.src && q.id === r.id)) w.refs.push({ ...r });
+        const p = priceFor(c, w.variant);
+        if (num(p.price)) {
+          w.price = p.price; w.currency = p.currency; w.checked = today();
+          if (!num(w.addPrice) || w.addCurrency !== p.currency) { w.addPrice = p.price; w.addCurrency = p.currency; w.variant = p.variant; }
+        }
+        if (c.tcg && c.tcg.pid) w.pid = c.tcg.pid;
+        if (!w.thumb && c.thumb) w.thumb = c.thumb;
+        saveWants(); if (tok === wantsTok && !$('#wants').hidden) renderWants();
+      } catch (e) {}
+    }
+    if (tok === wantsTok) $('#wantsMsg').textContent = '';
+  }
+  $('#wantList').addEventListener('click', e => {
+    const x = e.target.closest('[data-x]'), o = e.target.closest('[data-open]');
+    if (x) { wants.splice(+x.dataset.x, 1); saveWants(); renderWants(); return; }
+    if (o) { const w = wants[+o.dataset.open]; if (w) showResult({ ...w, partial: true, tcg: null, cm: null }, w.variant); }
+  });
+  $('#openWants').addEventListener('click', () => show('wants'));
+  $('#wantsBack').addEventListener('click', () => show('collection'));
+  $('#hWants').addEventListener('click', () => show('wants'));
+
+  /* ---------- Set progress: how much of each set you own ---------- */
+  let setNamesP = null;
+  const setNames = () => (setNamesP = setNamesP || tcgdexSets().then(m => new Map([...m].map(([id, st]) => [id, st.name]))).catch(e => { setNamesP = null; throw e; }));
+  async function renderSets() {
+    let names, sizes;
+    try { sizes = await tcgdexSets(); names = await setNames(); } catch (e) { $('#setList').innerHTML = '<p class="msg">Couldn’t load the set list. Check your connection.</p>'; return; }
+    const owned = ownedBySet(col, names);
+    const rows = [...owned].map(([id, o]) => { const st = sizes.get(id) || {}, total = st.total || st.official || 0; return { id, name: names.get(id) || id, have: o.keys.size, total }; })
+      .filter(r => r.total).sort((a, b) => b.have / b.total - a.have / a.total || b.have - a.have);
+    $('#setsEmpty').hidden = rows.length > 0;
+    $('#setList').innerHTML = rows.map(r => `<button type="button" class="setrow" data-set="${esc(r.id)}">
+      <span class="sn">${esc(r.name)}<small>${Math.min(r.have, r.total)} of ${r.total}</small></span>
+      <span class="bar"><i style="width:${Math.min(100, r.have / r.total * 100).toFixed(1)}%"></i></span></button>`).join('');
+    const sel = $('#anySet');
+    if (sel.options.length < 2) {
+      try {
+        const all = await allSets();
+        sel.innerHTML = '<option value="">Open any set…</option>' + all.map(st => `<option value="${esc(st.id)}">${esc(st.name)}${st.releaseDate ? ' (' + esc(String(st.releaseDate).slice(0, 4)) + ')' : ''}</option>`).join('');
+      } catch (e) {}
+    }
+  }
+  function setsNote() {
+    const n = wants.length;
+    $('#wantsNote').textContent = n ? `${n} ${n === 1 ? 'card' : 'cards'}` : 'Cards you’re after';
+  }
+
+  // One set: every card in it, owned ones marked, missing ones with a heart to add them to the want list.
+  let sv = null, svFilter = 'all';
+  async function openSetView(id) {
+    sv = { id, cards: null, name: '' }; svFilter = 'all';
+    show('setview');
+    $('#svName').textContent = 'Loading…'; $('#svGrid').innerHTML = ''; $('#svOwned').textContent = ''; $('#svBar').style.width = '0';
+    $('#svMsg').innerHTML = spinner('Loading the set…');
+    try {
+      const d = await getJSON(`${TCGDEX}/sets/${encodeURIComponent(id)}`, 15000);
+      if (!sv || sv.id !== id) return;
+      if (!d || !d.cards) throw new Error('empty');
+      const cc = d.cardCount || {};
+      sv = { id, name: d.name, official: cc.official || '', cards: d.cards };
+      $('#svMsg').textContent = '';
+      renderSetView();
+    } catch (e) { if (sv && sv.id === id) { $('#svName').textContent = 'Set'; $('#svMsg').textContent = 'Couldn’t load this set. Check your connection and try again.'; } }
+  }
+  function renderSetView() {
+    if (!sv || !sv.cards) return;
+    const names = new Map([[sv.id, sv.name]]);
+    const o = ownedBySet(col, names).get(sv.id);
+    const cards = sv.cards.map(c => ({ ...c, own: ownsCard(o, c) }));
+    const have = cards.filter(c => c.own).length;
+    $('#svName').textContent = sv.name;
+    $('#svOwned').textContent = `You own ${have} of ${cards.length}`;
+    $('#svBar').style.width = (cards.length ? have / cards.length * 100 : 0).toFixed(1) + '%';
+    document.querySelectorAll('#svFilter button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.f === svFilter)));
+    const heart = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/></svg>';
+    const list = cards.filter(c => svFilter === 'all' || (svFilter === 'owned') === c.own);
+    $('#svGrid').innerHTML = list.map(c => {
+      const card = svCard(c), w = isWanted(card);
+      return `<div class="tilecard${c.own ? '' : ' missing'}"><button type="button" class="art" data-c="${esc(c.id)}" aria-label="${esc(c.name)} #${esc(c.localId)}${c.own ? ', owned' : ''}" style="border:0;padding:0;width:100%">${img(c.image ? c.image + '/low.webp' : '', '', true)}${c.own ? '<span class="badge own">✓</span>' : ''}</button>
+        ${c.own ? '' : `<button type="button" class="wantt" data-w="${esc(c.id)}" aria-pressed="${w}" aria-label="${w ? 'Remove from' : 'Add to'} want list">${heart}</button>`}
+        <span class="tn">${esc(c.name)}</span><span class="tm">#${esc(c.localId)}</span></div>`;
+    }).join('') || `<p class="msg">${svFilter === 'missing' ? 'You have every card in this set!' : 'None yet.'}</p>`;
+  }
+  const svCard = c => ({ name: c.name, number: c.localId, total: sv.official || '', setName: sv.name, image: c.image ? c.image + '/high.webp' : '', thumb: c.image ? c.image + '/low.webp' : '', refs: [{ src: 'tcgdex', id: c.id }], lang: 'en' });
+  $('#svGrid').addEventListener('click', e => {
+    const w = e.target.closest('[data-w]'), o = e.target.closest('[data-c]');
+    const find = id => sv && sv.cards && sv.cards.find(c => c.id === id);
+    if (w) { const c = find(w.dataset.w); if (c) { const on = toggleWant(svCard(c), null); toast(on ? `${c.name} added to your want list` : 'Removed from your want list'); renderSetView(); } return; }
+    if (o) { const c = find(o.dataset.c); if (c) showResult({ ...svCard(c), partial: true, tcg: null, cm: null }); }
+  });
+  $('#svFilter').addEventListener('click', e => { const b = e.target.closest('[data-f]'); if (!b) return; svFilter = b.dataset.f; renderSetView(); });
+  $('#setList').addEventListener('click', e => { const b = e.target.closest('[data-set]'); if (b) openSetView(b.dataset.set); });
+  $('#anySet').addEventListener('change', () => { const v = $('#anySet').value; $('#anySet').value = ''; if (v) openSetView(v); });
+  $('#openSets').addEventListener('click', () => show('sets'));
+  $('#setsBack').addEventListener('click', () => show('collection'));
+  $('#setviewBack').addEventListener('click', () => show('sets'));
+
+  /* ---------- Binder mode: keep the camera open, add each card read to a stack, add the stack to the collection at the end ---------- */
+  const BINDER_KEY = 'card-scanner-binder';
+  const binder = { on: false, next: false, items: [], needEmpty: false };
+  try { const b = JSON.parse(localStorage.getItem(BINDER_KEY) || '[]'); if (Array.isArray(b)) binder.items = b; } catch (e) {}
+  const saveBinder = () => { try { localStorage.setItem(BINDER_KEY, JSON.stringify(binder.items)); } catch (e) { toast('Couldn’t save — storage is full or blocked.'); } };
+  const binderTotal = () => { const cur = REGION === 'eu' ? 'EUR' : 'USD'; return { cur, sum: binder.items.reduce((t, x) => t + (x.p && x.p.currency === cur && num(x.p.price) ? x.p.price : 0), 0) }; };
+  function paintBinderCount() { $('#binderCount').textContent = String(binder.items.length); }
+  function openBinder() { binder.next = true; openCamera(); }
+  // Called by present() in binder mode: add the card and go straight back to scanning.
+  function binderAdd(card, how) {
+    scanning = false; clearTimeout(loopTimer);
+    const last = binder.items[0];
+    if (binder.needEmpty && last && sameRecent(last.card, card)) {   // the card just added is still in the box
+      camStatus('Already added: ' + card.name, 'Take it away and put the next card in the box', false);
+      setTimeout(resumeScan, 800); return;
+    }
+    const p = priceFor(card, null);
+    binder.items.unshift({ card, p, how, at: Date.now() }); saveBinder(); binder.needEmpty = true;
+    paintBinderCount(); setGuide('found'); setSteps(3);
+    const t = binderTotal();
+    camStatus(`Added: ${card.name}${num(p.price) ? ' · ' + money(p.price, p.currency) : ''}`,
+      `${binder.items.length} ${binder.items.length === 1 ? 'card' : 'cards'} · ${money(t.sum, t.cur)} so far — next card`, false);
+    try { if (navigator.vibrate) navigator.vibrate(30); } catch (e) {}
+    setTimeout(resumeScan, 900);
+  }
+  function renderBinder() {
+    const t = binderTotal(), n = binder.items.length;
+    $('#bTotal').textContent = moneyZ(t.sum, t.cur);
+    $('#bCount').textContent = `${n} ${n === 1 ? 'card' : 'cards'}`;
+    $('#bEmpty').hidden = n > 0; $('#bAdd').disabled = !n; $('#bClear').hidden = !n;
+    $('#bAdd').textContent = n ? `Add all ${n} to collection` : 'Add all to collection';
+    delete $('#bClear').dataset.sure; $('#bClear').textContent = 'Clear this stack';
+    $('#bList').innerHTML = binder.items.map((x, i) => {
+      const c = x.card;
+      return `<div class="wantrow"><button type="button" class="wimg" data-open="${i}" aria-label="See prices for ${esc(c.name)}">${img(c.thumb || c.image)}</button>
+        <div><div class="wn">${esc(c.name)}</div><div class="wm">${esc([c.setName, c.number && '#' + c.number + (c.total ? '/' + c.total : '')].filter(Boolean).join(' · '))}</div>
+          <div class="wp">${x.p && num(x.p.price) ? esc(money(x.p.price, x.p.currency)) + (x.p.variantName ? ' · ' + esc(x.p.variantName) : '') : 'No price yet'}</div></div>
+        <button type="button" class="wx" data-x="${i}" aria-label="Remove ${esc(c.name)}">×</button></div>`;
+    }).join('');
+  }
+  $('#bList').addEventListener('click', e => {
+    const x = e.target.closest('[data-x]'), o = e.target.closest('[data-open]');
+    if (x) { binder.items.splice(+x.dataset.x, 1); saveBinder(); renderBinder(); return; }
+    if (o) { const it = binder.items[+o.dataset.open]; if (it) showResult(it.card, it.p && it.p.variant); }
+  });
+  $('#bAdd').addEventListener('click', () => {
+    const n = binder.items.length; if (!n) return;
+    for (const x of binder.items.slice().reverse()) colAdd(x.card, x.p || priceFor(x.card, null), null, 1);
+    saveCol(); binder.items = []; saveBinder(); renderCol();
+    toast(`Added ${n} ${n === 1 ? 'card' : 'cards'} to your collection`); show('collection');
+  });
+  $('#bClear').addEventListener('click', e => {
+    const b = e.currentTarget;
+    if (!b.dataset.sure) { b.dataset.sure = '1'; b.textContent = 'Tap again to clear'; return; }
+    binder.items = []; saveBinder(); renderBinder();
+  });
+  $('#bMore').addEventListener('click', openBinder);
+  $('#binderBack').addEventListener('click', () => show('home'));
+  $('#binderDone').addEventListener('click', () => { closeCamera(); show('binder'); });
+  $('#hStack').addEventListener('click', () => binder.items.length ? show('binder') : openBinder());
+  $('#cStack').addEventListener('click', () => binder.items.length ? show('binder') : openBinder());
+
+  // Add a card to the collection, or add to the quantity if the same printing is already there. cond: null keeps the saved one.
+  function colAdd(card, p, cond, qty) {
+    const same = col.find(x => x.refs && card.refs && x.refs[0] && card.refs[0] && x.refs[0].id === card.refs[0].id && (x.refs[0].lang || 'en') === (card.refs[0].lang || 'en') && (x.variant || null) === (p.variant || null));
+    if (same) {
+      same.qty = Math.min(999, qtyOf(same) + qty); if (cond) same.cond = cond; if (card.graded) same.graded = card.graded; Object.assign(same, p, { checked: today() });
+      return same;
+    }
+    col.unshift({
+      id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+      refs: card.refs, name: card.name, set: card.setName,
+      number: (card.number || '') + (card.total ? '/' + card.total : ''),
+      image: card.image || '', thumb: card.thumb || '', ...p, cond: cond || 'NM', qty, checked: today(), graded: card.graded || ''
+    });
+    return null;
+  }
   $('#saveCard').addEventListener('click', () => {
     if (!current || !$('#rSpin').hidden) return;
     const p = priceFor(current, currentVariant);
-    const same = col.find(x => x.refs && current.refs && x.refs[0] && current.refs[0] && x.refs[0].id === current.refs[0].id && (x.refs[0].lang || 'en') === (current.refs[0].lang || 'en') && (x.variant || null) === (p.variant || null));
+    const same = colAdd(current, p, rCond, rQty);
     if (same) {
-      same.qty = Math.min(999, qtyOf(same) + rQty); same.cond = rCond; if (current.graded) same.graded = current.graded; Object.assign(same, p, { checked: today() });
       saveCol(); renderCol();
       $('#saveMsg').textContent = `Already saved — now ×${qtyOf(same)}`; $('#saveLabel').textContent = `In collection ×${qtyOf(same)} ✓`;
       toast(`Already in your collection — now ×${qtyOf(same)}`);
       return;
     }
-    col.unshift({
-      id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
-      refs: current.refs, name: current.name, set: current.setName,
-      number: (current.number || '') + (current.total ? '/' + current.total : ''),
-      image: current.image || '', thumb: current.thumb || '', ...p, cond: rCond, qty: rQty, checked: today(), graded: current.graded || ''
-    });
     saveCol(); renderCol();
     $('#saveMsg').textContent = 'Added to your collection'; $('#saveLabel').textContent = 'Added ✓';
     toast('Added to your collection');
@@ -1945,7 +2269,8 @@ if (typeof document !== 'undefined') {
       $('#colMsg').textContent = `Updating ${++done} of ${col.length}…`;
       for (const r of x.refs || []) { cache.delete(`${PTCG}/cards/${encodeURIComponent(r.id)}`); cache.delete(`${tcgBase(r.lang)}/cards/${encodeURIComponent(r.id)}`); }
       try {
-        const c = await refreshCard(x.refs || [], null, x);
+        const [n, t] = String(x.number || '').split('/');   // saved as "245/198"
+        const c = await refreshCard(x.refs || [], null, { name: x.name, number: n, total: t || '', lang: (x.refs && x.refs[0] && x.refs[0].lang) || 'en' });
         if (c) for (const r of c.refs) if (!(x.refs || []).some(q => q.src === r.src && q.id === r.id)) x.refs = [...(x.refs || []), { ...r }];   // remember the TCGdex id for next time
         if (!c) failed++;
         else {
@@ -2075,6 +2400,12 @@ if (typeof document !== 'undefined') {
   // Load the list when the page has settled, and again on tap if that failed.
   $('#qSet').addEventListener('pointerdown', () => { if (!setOptions.length) { $('#qSet').dataset.retry = ''; fillSets(); } });
   window.addEventListener('load', () => setTimeout(fillSets, 2000));
+  // Check want-list prices once a day in the background, so the home screen can say when one got cheaper.
+  window.addEventListener('load', () => setTimeout(async () => {
+    if (!wants.some(w => w.checked !== today())) return;
+    await refreshWants().catch(() => {});
+    if (!$('#home').hidden) renderHome();
+  }, 5000));
 
   /* ---------- Region ---------- */
   const RKEY = 'card-scanner-region';

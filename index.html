@@ -45,8 +45,9 @@
       <i class="hline"></i>
     </div>
     <div class="herotext">
+      <p class="freeline">Free · No sign-up · Nothing to install</p>
       <h1>What’s your card worth?</h1>
-      <p>Point your camera at any card. We read it and pull today’s prices.</p>
+      <p>Point your camera at any card, in English, Japanese or 7 other languages. We read it and pull today’s prices.</p>
     </div>
     <div class="herobtns">
       <button type="button" id="heroScan" class="herobtn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M7 12h10"/></svg>Scan a card</button>
@@ -74,12 +75,22 @@
     </button>
   </section>
 
+  <button type="button" id="hStack" class="minitile wide10 stacktile">
+    <span class="miniicon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="3" width="12" height="15" rx="2"/><path d="M4 7v11a3 3 0 0 0 3 3h9"/></svg></span>
+    <span class="mtext"><span class="mname">Scan a stack</span><span class="mlabel">Binder mode: scan card after card, see the total</span></span>
+  </button>
+
+  <button type="button" id="hWants" class="minitile wide10" hidden>
+    <span class="miniicon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/></svg></span>
+    <span class="mtext"><span class="mname" id="hWantsName"></span><span class="mlabel">On your want list · tap to see</span></span>
+  </button>
+
   <section class="recent" id="hRecentWrap" hidden>
     <div class="sechead"><h2>Recently scanned</h2><button type="button" class="link" id="hSeeAll">See all</button></div>
     <div class="hscroll" id="hRecent"></div>
   </section>
 
-  <p class="foot dim small">Prices from TCGdex (TCGplayer and Cardmarket), updated daily. Prices are estimates; check recent sales before buying or selling. Not affiliated with Nintendo, The Pokémon Company or any marketplace.</p>
+  <p class="foot dim small">Prices from TCGdex (TCGplayer and Cardmarket), updated daily. Prices are estimates; check recent sales before buying or selling. Free, with no subscriptions: Cardside is paid for by small commissions on the shop links. Not affiliated with Nintendo, The Pokémon Company or any marketplace.</p>
 </main>
 
 <!-- ================= EXPLORE ================= -->
@@ -142,6 +153,11 @@
     </div>
   </div>
   <div class="cvalue"><strong id="cTotal">$0.00</strong><span id="cCount" class="muted small">0 cards</span></div>
+  <div class="colnav">
+    <button type="button" id="openSets" class="minitile"><span class="mtext"><span class="mname">Set progress</span><span class="mlabel" id="setsNote">See what you’re missing</span></span></button>
+    <button type="button" id="openWants" class="minitile"><span class="mtext"><span class="mname">Want list</span><span class="mlabel" id="wantsNote">Cards you’re after</span></span></button>
+    <button type="button" id="cStack" class="minitile span2"><span class="mtext"><span class="mname">Scan a stack</span><span class="mlabel">Binder mode: scan card after card, then add them all</span></span></button>
+  </div>
   <div class="filters">
     <div id="cFilter" class="chips" role="group" aria-label="Filter">
       <button type="button" data-f="all" aria-pressed="true">All</button>
@@ -155,6 +171,75 @@
   <div id="items" class="grid"></div>
   <p id="cEmpty" class="emptynote muted">Cards you save show up here. Your collection is stored in this browser on this phone — back it up from Settings.</p>
   <p id="cNone" class="emptynote muted" hidden>No cards match this filter.</p>
+</main>
+
+<!-- ================= SET PROGRESS ================= -->
+<main id="sets" class="view tabview" hidden>
+  <div class="phead">
+    <button type="button" class="iconbtn" id="setsBack" aria-label="Back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
+    <h1 class="ptitle">Set progress</h1>
+    <span class="iconspacer" aria-hidden="true"></span>
+  </div>
+  <p class="msg dim">How much of each set you own. Tap a set to see every card in it and what’s missing.</p>
+  <div id="setList" class="setlist"></div>
+  <p id="setsEmpty" class="emptynote muted" hidden>Add cards to your collection and your sets show up here.</p>
+  <label class="setpick" style="margin-top:18px">
+    <span class="setbadge" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 19V9M10 19V5M16 19v-7M22 19H2"/></svg></span>
+    <select id="anySet" aria-label="Open any set"><option value="">Open any set…</option></select>
+    <span class="chev" aria-hidden="true">▾</span>
+  </label>
+</main>
+
+<!-- ================= ONE SET ================= -->
+<main id="setview" class="view tabview" hidden>
+  <div class="phead">
+    <button type="button" class="iconbtn" id="setviewBack" aria-label="Back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
+    <h1 class="ptitle" id="svName">Set</h1>
+    <span class="iconspacer" aria-hidden="true"></span>
+  </div>
+  <p id="svOwned" class="svowned"></p>
+  <div class="bar"><i id="svBar"></i></div>
+  <div class="filters">
+    <div id="svFilter" class="chips" role="group" aria-label="Show">
+      <button type="button" data-f="all" aria-pressed="true">All</button>
+      <button type="button" data-f="missing" aria-pressed="false">Missing</button>
+      <button type="button" data-f="owned" aria-pressed="false">Owned</button>
+    </div>
+  </div>
+  <p id="svMsg" class="msg"></p>
+  <div id="svGrid" class="grid checklist"></div>
+</main>
+
+<!-- ================= WANT LIST ================= -->
+<main id="wants" class="view tabview" hidden>
+  <div class="phead">
+    <button type="button" class="iconbtn" id="wantsBack" aria-label="Back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
+    <h1 class="ptitle">Want list</h1>
+    <span class="iconspacer" aria-hidden="true"></span>
+  </div>
+  <p class="msg dim">Cards you’re after. Prices are checked each time you open this list, and drops since you added a card are shown in green.</p>
+  <p id="wantsMsg" class="msg"></p>
+  <div id="wantList" class="wantlist"></div>
+  <p id="wantsEmpty" class="emptynote muted" hidden>Nothing here yet. Tap the heart on a card’s price page, or on a missing card in Set progress.</p>
+  <p class="dim small" id="wantAff" hidden>Cardside may earn a small commission if you buy through these links, at no extra cost to you. <a href="privacy.html">Learn more</a></p>
+</main>
+
+<!-- ================= BINDER (a stack of scanned cards) ================= -->
+<main id="binder" class="view tabview" hidden>
+  <div class="phead">
+    <button type="button" class="iconbtn" id="binderBack" aria-label="Back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
+    <h1 class="ptitle">Your stack</h1>
+    <span class="iconspacer" aria-hidden="true"></span>
+  </div>
+  <div class="cvalue"><strong id="bTotal">$0.00</strong><span id="bCount" class="muted small">0 cards</span></div>
+  <p class="msg dim">Check the list (tap × on any card that was read wrong), then add them all to your collection.</p>
+  <div id="bList" class="wantlist"></div>
+  <p id="bEmpty" class="emptynote muted" hidden>No cards yet. Tap “Scan more” and hold each card in the box; it’s added as soon as it’s read.</p>
+  <div class="irow" style="margin-top:16px">
+    <button type="button" id="bMore" class="btn outline grow">Scan more</button>
+    <button type="button" id="bAdd" class="btn ruby grow">Add all to collection</button>
+  </div>
+  <button type="button" id="bClear" class="link" style="margin-top:8px">Clear this stack</button>
 </main>
 
 <!-- ================= SETTINGS ================= -->
@@ -245,6 +330,7 @@
     <button type="button" id="camShot" class="shutter" aria-label="Read now"><span></span></button>
     <button type="button" id="camLast" class="camside" hidden><span class="camsq"><img id="camLastImg" alt=""></span>Last scan</button>
     <span class="camside" id="camLastSpacer" aria-hidden="true"></span>
+    <button type="button" id="binderDone" class="camside" hidden><span class="camcirc binderc" id="binderCount">0</span>Done</button>
   </div>
 </section>
 
@@ -253,7 +339,8 @@
   <div class="rhero">
     <div class="rtop">
       <button id="backHome" class="roundbtn" aria-label="Back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
-      <button id="scanAgain" class="pillbtn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M7 12h10"/></svg>Scan another</button>
+      <span class="rtopr"><button id="wantBtn" class="roundbtn" aria-pressed="false" aria-label="Add to want list"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/></svg></button>
+      <button id="scanAgain" class="pillbtn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M7 12h10"/></svg>Scan another</button></span>
     </div>
     <div class="cardimg"><img id="rImg" alt=""></div>
   </div>
@@ -264,6 +351,12 @@
       <div id="rChips" class="metachips"></div>
     </div>
 
+    <div class="group" id="rVariantsWrap" hidden>
+      <span class="glabel" id="rVarLabel">Which one is yours?</span>
+      <div id="rVariants" class="seg wrap" role="group" aria-labelledby="rVarLabel"></div>
+      <p class="dim small" id="rVarHelp"></p>
+    </div>
+
     <section class="panel pricepanel">
       <div class="plabel"><span id="rSpin" class="spin" aria-hidden="true" hidden></span><span id="rValLabel">Checking prices…</span></div>
       <strong id="rVal"></strong>
@@ -272,13 +365,9 @@
         <div class="rangelabels"><span id="rLow"></span><span id="rMid"></span><span id="rHigh"></span></div>
       </div>
       <p id="rRange" class="dim small"></p>
+      <div class="checknote" id="rCheck" hidden><span id="rCheckWhy"></span> <a id="rCheckBtn" target="_blank" rel="noopener sponsored">Check sold prices on eBay ↗</a></div>
       <div class="yours" id="rYoursRow"><span>Your copy · <span id="rYoursCond">Near Mint</span> ×<span id="rYoursQty">1</span></span><strong id="rYours"></strong></div>
     </section>
-
-    <div class="group" id="rVariantsWrap">
-      <span class="glabel">Printing</span>
-      <div id="rVariants" class="seg wrap" role="group" aria-label="Printing"></div>
-    </div>
 
     <div class="group">
       <span class="glabel">Condition</span>

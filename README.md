@@ -8,7 +8,14 @@ Scan a Pokémon card with your phone's camera and see its current market price.
 - Text is read on your phone with Tesseract.js, which is free and keeps your photos private.
 - Prices come from TCGdex (free, no key, updated daily), which covers TCGplayer (USD) and Cardmarket (EUR). pokemontcg.io is used as an extra source until it shuts down on 1 March 2027; when both have a price, the fresher one is shown, and the app never waits long for pokemontcg.io. Under “Looking to buy this card?” the app links to that card for sale on TCGplayer and eBay (US) or Cardmarket and eBay (Europe). eBay and TCGplayer links can carry affiliate tracking (see `AFFILIATE` at the top of the pure helpers in `app.js`); while the IDs are blank the links stay plain. `privacy.html` explains data use and the affiliate links.
 - Prices are shown for your region only. It's picked from your browser language (Europe: Cardmarket in EUR; everywhere else: TCGplayer in USD), and you can switch it at the top of the home screen.
-- Cards with several printings (for example Base Set Unlimited and Shadowless) show each printing's own price.
+- Free, no sign-up, nothing to install. It's paid for by small affiliate commissions on the shop links.
+- Cards with several printings (for example holo and reverse holo) ask “Which one is yours?” and show each printing's own price, with tips for telling them apart.
+- When a listed price may not match real sales (no market price yet, an old price, or listings far from the market price on cards worth $5+), a “Check sold prices on eBay” link appears.
+- **Set progress:** see how much of each set you own (“You own 34 of 198”), every card in a set with the missing ones marked, and add missing cards to your want list.
+- **Want list:** cards you're after, with buy links and how much each price has changed since you added it. Home tells you when one got cheaper.
+- **Scan a stack (binder mode):** keep the camera open and scan card after card; each one is added to a running list with a total, then add them all to your collection at once.
+- Scan tips while you scan: glare, low light, and a busy background.
+- Cards in Japanese, Korean, Chinese, French, German, Spanish, Italian and Portuguese are supported (pick the language in the scanner, or leave it on auto).
 - Your collection is saved in your phone's browser. Set each card's condition and quantity (value is an estimate: Near Mint price × a condition factor × quantity), download it as a **CSV** for a spreadsheet, and use **Copy backup** now and then to keep a copy.
 - After the first visit the app opens offline (prices still need a connection).
 - You can add it to your home screen, and it opens like an app.
