@@ -455,3 +455,13 @@ test('set progress: which saved cards belong to which set', () => {
   assert.ok(!A.ownsCard(o.get('base1'), { id: 'base1-4', localId: '4', name: 'Charizard' }));
   assert.ok(!A.ownsCard(o.get('sv01'), { id: 'sv01-001', localId: '001', name: 'Pineco' }));
 });
+
+test('Amazon links carry the store ID', () => {
+  assert.equal(A.AFFILIATE.amazonTag, 'cardsideamazo-20');
+  const u = A.affiliateUrl(A.amazonUrl('penny sleeves and toploaders'), 'care');
+  assert.equal(u, 'https://www.amazon.com/s?k=penny+sleeves+and+toploaders&tag=cardsideamazo-20');
+  assert.equal(A.affiliateUrl(A.amazonUrl('x'), 'care', { amazonTag: '' }), 'https://www.amazon.com/s?k=x');
+  assert.equal(A.careQuery(120), 'magnetic card holder 35pt');
+  assert.equal(A.careQuery(3), 'penny sleeves and toploaders');
+  assert.equal(A.careQuery(null), 'penny sleeves and toploaders');
+});

@@ -3,7 +3,7 @@
    Price source: TCGdex (free, no key), with pokemontcg.io as an extra until it shuts down. Everything runs in the browser. */
 
 // The app's version, shown at the bottom of Settings. Keep it equal to VERSION in sw.js (a test checks).
-const APP_VERSION = 'v40';
+const APP_VERSION = 'v41';
 const PTCG = 'https://api.pokemontcg.io/v2';
 const TCGDEX = 'https://api.tcgdex.net/v2/en';
 const PTCG_END = Date.UTC(2027, 2, 1);   // pokemontcg.io stops answering then (it moved to the paid Scrydex)
@@ -194,14 +194,21 @@ function fromPtcg(c) {
 /* Affiliate links. Fill these in once the accounts are approved; while they're blank, links stay plain and no
    affiliate note is shown. Both IDs are public (they appear in every link), so they're fine to keep here.
    - ebayCampid: eBay Partner Network campaign ID (10 digits, from EPN > Campaigns).
-   - tcgplayerImpact: the TCGplayer tracking link from Impact, e.g. https://tcgplayer.pxf.io/c/1234567/1234567/12345 */
+   - tcgplayerImpact: the TCGplayer tracking link from Impact, e.g. https://tcgplayer.pxf.io/c/1234567/1234567/12345
+   - amazonTag: Amazon Associates (US) store ID, e.g. cardsideamazo-20. Used for card-care links (sleeves, toploaders, binder pages). */
 const AFFILIATE = {
   ebayCampid: '5339285323',
-  tcgplayerImpact: ''
+  tcgplayerImpact: '',
+  amazonTag: 'cardsideamazo-20'
 };
-const affiliateOn = (aff = AFFILIATE) => !!(aff.ebayCampid || aff.tcgplayerImpact);
+const affiliateOn = (aff = AFFILIATE) => !!(aff.ebayCampid || aff.tcgplayerImpact || aff.amazonTag);
 
-// Add tracking to an eBay or TCGplayer link. `from` names the screen it was tapped on (shows up in the reports).
+// Amazon (US) search for card supplies. Amazon's tracking is the store ID in `tag`; it has no per-screen field.
+const amazonUrl = q => `https://www.amazon.com/s?k=${encodeURIComponent(q)}`;
+// What to keep a card in: a magnetic holder for a valuable one, sleeve + toploader otherwise.
+const careQuery = price => num(price) && price >= 50 ? 'magnetic card holder 35pt' : 'penny sleeves and toploaders';
+
+// Add tracking to an eBay, Amazon or TCGplayer link. `from` names the screen it was tapped on (shows up in the reports).
 function affiliateUrl(url, from = '', aff = AFFILIATE) {
   let u; try { u = new URL(url); } catch { return url; }
   const tag = String(from).replace(/[^a-z0-9_-]/gi, '').slice(0, 40);
@@ -209,6 +216,10 @@ function affiliateUrl(url, from = '', aff = AFFILIATE) {
     const p = { mkcid: '1', mkrid: '711-53200-19255-0', siteid: '0', campid: aff.ebayCampid, toolid: '10001', mkevt: '1' };
     if (tag) p.customid = tag;
     for (const [k, v] of Object.entries(p)) u.searchParams.set(k, v);
+    return u.toString();
+  }
+  if (/(^|\.)amazon\.com$/.test(u.hostname) && /^[a-z0-9-]+-2\d$/.test(aff.amazonTag)) {
+    u.searchParams.set('tag', aff.amazonTag);
     return u.toString();
   }
   if (/(^|\.)tcgplayer\.com$/.test(u.hostname) && /^https:\/\/[a-z0-9.-]+\/c\/\d+\/\d+\/\d+\/?$/i.test(aff.tcgplayerImpact)) {
@@ -701,7 +712,7 @@ function warpQuad(p, w, h, q, dw, dh) {
 }
 
 if (typeof module !== 'undefined') {
-  module.exports = { APP_VERSION, tcgdexSetId, ownedBySet, ownsCard, ebayUrl, priceCheck, printingHelp, scoreArt, artConfirm, artKey, artPlaces, ART_CONFIRM_N, findQuad, warpQuad, fitLine, ART_W, ART_H, ART_DIM, describeCard, artIndex, matchArt, editDistance, nameScore, rankByName, imageAlternates, preferredImage, splitQuery,  topPrice, topCards, cleanDigits, parseNumber, numberVariants, bareNumber, nameWords, variantName, fromTcgdex, fromPtcg,
+  module.exports = { APP_VERSION, amazonUrl, careQuery, tcgdexSetId, ownedBySet, ownsCard, ebayUrl, priceCheck, printingHelp, scoreArt, artConfirm, artKey, artPlaces, ART_CONFIRM_N, findQuad, warpQuad, fitLine, ART_W, ART_H, ART_DIM, describeCard, artIndex, matchArt, editDistance, nameScore, rankByName, imageAlternates, preferredImage, splitQuery,  topPrice, topCards, cleanDigits, parseNumber, numberVariants, bareNumber, nameWords, variantName, fromTcgdex, fromPtcg,
     mergeCards, priceDate, matchNumber, matchName, ptcgQuery, cardKey, regionFromLangs, cmList, AFFILIATE, affiliateOn, affiliateUrl, tcgplayerUrl, condValue, unitValue, qtyOf, condOf, toCsv,
     parseSetCodes, narrowBySet, adaptiveBinarize, sharpness, tallyVote, parseSlabLabel, narrowBySetName };
 }
@@ -1741,6 +1752,14 @@ if (typeof document !== 'undefined') {
     ].filter(([n]) => !(REGION === 'us' && n === 'Cardmarket') && !(REGION === 'eu' && n === 'TCGplayer'))
       .map(([n, u]) => `<a href="${esc(u)}" target="_blank" rel="noopener sponsored">${n} ↗</a>`).join('');
     $('#affNote').hidden = !affiliateOn();
+    // Card care on Amazon (US store only): a magnetic holder for a valuable card, sleeves and toploaders otherwise.
+    const care = REGION === 'us' && !!AFFILIATE.amazonTag && !c.graded;
+    $('#rCare').hidden = !care;
+    if (care) {
+      const q = careQuery(priceFor(c, currentVariant).price);
+      $('#rCareLink').href = affiliateUrl(amazonUrl(q), 'care');
+      $('#rCareLink').textContent = (/magnetic/.test(q) ? 'Magnetic card holders' : 'Penny sleeves & toploaders') + ' on Amazon ↗';
+    }
   }
 
   function renderResult() {
@@ -1940,7 +1959,7 @@ if (typeof document !== 'undefined') {
       $('#hTop').dataset.id = top.id;
     }
 
-    // Want-list cards that got cheaper since they were added (prices are checked once a day, and when the list is opened).
+    // Wish-list cards that got cheaper since they were added (prices are checked once a day, and when the list is opened).
     const drops = wants.filter(w => (wantChange(w) || 0) < -0.005);
     $('#hWants').hidden = !drops.length;
     if (drops.length) $('#hWantsName').textContent = drops.length === 1 ? `${drops[0].name} got cheaper` : `${drops.length} cards got cheaper`;
@@ -2012,7 +2031,7 @@ if (typeof document !== 'undefined') {
   $('#iBackdrop').addEventListener('click', closeSheet);
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#itemSheet').hidden) closeSheet(); });
 
-  /* ---------- Want list (stored in this browser): cards you're after, with the price when you added them ---------- */
+  /* ---------- Wish list (stored in this browser): cards you're after, with the price when you added them ---------- */
   const WANT_KEY = 'card-scanner-wants';
   let wants = [];
   try { wants = JSON.parse(localStorage.getItem(WANT_KEY) || '[]'); if (!Array.isArray(wants)) wants = []; } catch (e) { wants = []; }
@@ -2031,12 +2050,12 @@ if (typeof document !== 'undefined') {
   function paintWantBtn() {
     const on = isWanted(current);
     $('#wantBtn').setAttribute('aria-pressed', String(on));
-    $('#wantBtn').setAttribute('aria-label', on ? 'Remove from want list' : 'Add to want list');
+    $('#wantLabel').textContent = on ? 'On wish list ✓' : 'Add to wish list';
   }
   $('#wantBtn').addEventListener('click', () => {
     if (!current) return;
     const on = toggleWant(current, $('#rSpin').hidden ? priceFor(current, currentVariant) : null);
-    paintWantBtn(); toast(on ? 'Added to your want list' : 'Removed from your want list');
+    paintWantBtn(); toast(on ? 'Added to your wish list' : 'Removed from your wish list');
   });
 
   function wantLinks(w) {
@@ -2058,7 +2077,7 @@ if (typeof document !== 'undefined') {
         <div><div class="wn">${esc(w.name)}</div><div class="wm">${esc([w.setName, w.number && '#' + w.number + (w.total ? '/' + w.total : '')].filter(Boolean).join(' · '))}</div>
           <div class="wp">${num(w.price) ? esc(money(w.price, w.currency)) : 'No price yet'}${ch}</div>
           <div class="wb">${wantLinks(w)}</div></div>
-        <button type="button" class="wx" data-x="${i}" aria-label="Remove ${esc(w.name)} from want list">×</button></div>`;
+        <button type="button" class="wx" data-x="${i}" aria-label="Remove ${esc(w.name)} from wish list">×</button></div>`;
     }).join('');
   }
   // Check every wanted card's price (one at a time; each is a single quick request).
@@ -2120,7 +2139,7 @@ if (typeof document !== 'undefined') {
     $('#wantsNote').textContent = n ? `${n} ${n === 1 ? 'card' : 'cards'}` : 'Cards you’re after';
   }
 
-  // One set: every card in it, owned ones marked, missing ones with a heart to add them to the want list.
+  // One set: every card in it, owned ones marked, missing ones with a heart to add them to the wish list.
   let sv = null, svFilter = 'all';
   async function openSetView(id) {
     sv = { id, cards: null, name: '' }; svFilter = 'all';
@@ -2152,7 +2171,7 @@ if (typeof document !== 'undefined') {
     $('#svGrid').innerHTML = list.map(c => {
       const card = svCard(c), w = isWanted(card);
       return `<div class="tilecard${c.own ? '' : ' missing'}"><button type="button" class="art" data-c="${esc(c.id)}" aria-label="${esc(c.name)} #${esc(c.localId)}${c.own ? ', owned' : ''}" style="border:0;padding:0;width:100%">${img(c.image ? c.image + '/low.webp' : '', '', true)}${c.own ? '<span class="badge own">✓</span>' : ''}</button>
-        ${c.own ? '' : `<button type="button" class="wantt" data-w="${esc(c.id)}" aria-pressed="${w}" aria-label="${w ? 'Remove from' : 'Add to'} want list">${heart}</button>`}
+        ${c.own ? '' : `<button type="button" class="wantt" data-w="${esc(c.id)}" aria-pressed="${w}" aria-label="${w ? 'Remove from' : 'Add to'} wish list">${heart}</button>`}
         <span class="tn">${esc(c.name)}</span><span class="tm">#${esc(c.localId)}</span></div>`;
     }).join('') || `<p class="msg">${svFilter === 'missing' ? 'You have every card in this set!' : 'None yet.'}</p>`;
   }
@@ -2160,7 +2179,7 @@ if (typeof document !== 'undefined') {
   $('#svGrid').addEventListener('click', e => {
     const w = e.target.closest('[data-w]'), o = e.target.closest('[data-c]');
     const find = id => sv && sv.cards && sv.cards.find(c => c.id === id);
-    if (w) { const c = find(w.dataset.w); if (c) { const on = toggleWant(svCard(c), null); toast(on ? `${c.name} added to your want list` : 'Removed from your want list'); renderSetView(); } return; }
+    if (w) { const c = find(w.dataset.w); if (c) { const on = toggleWant(svCard(c), null); toast(on ? `${c.name} added to your wish list` : 'Removed from your wish list'); renderSetView(); } return; }
     if (o) { const c = find(o.dataset.c); if (c) showResult({ ...svCard(c), partial: true, tcg: null, cm: null }); }
   });
   $('#svFilter').addEventListener('click', e => { const b = e.target.closest('[data-f]'); if (!b) return; svFilter = b.dataset.f; renderSetView(); });
@@ -2202,6 +2221,8 @@ if (typeof document !== 'undefined') {
     $('#bEmpty').hidden = n > 0; $('#bAdd').disabled = !n; $('#bClear').hidden = !n;
     $('#bAdd').textContent = n ? `Add all ${n} to collection` : 'Add all to collection';
     delete $('#bClear').dataset.sure; $('#bClear').textContent = 'Clear this stack';
+    $('#bCare').hidden = !(n && REGION === 'us' && AFFILIATE.amazonTag);
+    $('#bCareLink').href = affiliateUrl(amazonUrl('9 pocket trading card binder pages'), 'binder');
     $('#bList').innerHTML = binder.items.map((x, i) => {
       const c = x.card;
       return `<div class="wantrow"><button type="button" class="wimg" data-open="${i}" aria-label="See prices for ${esc(c.name)}">${img(c.thumb || c.image)}</button>
@@ -2400,7 +2421,7 @@ if (typeof document !== 'undefined') {
   // Load the list when the page has settled, and again on tap if that failed.
   $('#qSet').addEventListener('pointerdown', () => { if (!setOptions.length) { $('#qSet').dataset.retry = ''; fillSets(); } });
   window.addEventListener('load', () => setTimeout(fillSets, 2000));
-  // Check want-list prices once a day in the background, so the home screen can say when one got cheaper.
+  // Check wish-list prices once a day in the background, so the home screen can say when one got cheaper.
   window.addEventListener('load', () => setTimeout(async () => {
     if (!wants.some(w => w.checked !== today())) return;
     await refreshWants().catch(() => {});

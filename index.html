@@ -82,7 +82,7 @@
 
   <button type="button" id="hWants" class="minitile wide10" hidden>
     <span class="miniicon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/></svg></span>
-    <span class="mtext"><span class="mname" id="hWantsName"></span><span class="mlabel">On your want list · tap to see</span></span>
+    <span class="mtext"><span class="mname" id="hWantsName"></span><span class="mlabel">On your wish list · tap to see</span></span>
   </button>
 
   <section class="recent" id="hRecentWrap" hidden>
@@ -90,7 +90,7 @@
     <div class="hscroll" id="hRecent"></div>
   </section>
 
-  <p class="foot dim small">Prices from TCGdex (TCGplayer and Cardmarket), updated daily. Prices are estimates; check recent sales before buying or selling. Free, with no subscriptions: Cardside is paid for by small commissions on the shop links. Not affiliated with Nintendo, The Pokémon Company or any marketplace.</p>
+  <p class="foot dim small">Prices from TCGdex (TCGplayer and Cardmarket), updated daily. Prices are estimates; check recent sales before buying or selling. Free, with no subscriptions: Cardside is paid for by small commissions on the shop links. As an Amazon Associate I earn from qualifying purchases. Not affiliated with Nintendo, The Pokémon Company or any marketplace.</p>
 </main>
 
 <!-- ================= EXPLORE ================= -->
@@ -155,7 +155,7 @@
   <div class="cvalue"><strong id="cTotal">$0.00</strong><span id="cCount" class="muted small">0 cards</span></div>
   <div class="colnav">
     <button type="button" id="openSets" class="minitile"><span class="mtext"><span class="mname">Set progress</span><span class="mlabel" id="setsNote">See what you’re missing</span></span></button>
-    <button type="button" id="openWants" class="minitile"><span class="mtext"><span class="mname">Want list</span><span class="mlabel" id="wantsNote">Cards you’re after</span></span></button>
+    <button type="button" id="openWants" class="minitile"><span class="mtext"><span class="mname">Wish list</span><span class="mlabel" id="wantsNote">Cards you’re after</span></span></button>
     <button type="button" id="cStack" class="minitile span2"><span class="mtext"><span class="mname">Scan a stack</span><span class="mlabel">Binder mode: scan card after card, then add them all</span></span></button>
   </div>
   <div class="filters">
@@ -206,15 +206,16 @@
       <button type="button" data-f="owned" aria-pressed="false">Owned</button>
     </div>
   </div>
+  <p class="dim small" style="margin:10px 0 0">Tap ♡ on a missing card to add it to your wish list.</p>
   <p id="svMsg" class="msg"></p>
   <div id="svGrid" class="grid checklist"></div>
 </main>
 
-<!-- ================= WANT LIST ================= -->
+<!-- ================= WISH LIST ================= -->
 <main id="wants" class="view tabview" hidden>
   <div class="phead">
     <button type="button" class="iconbtn" id="wantsBack" aria-label="Back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
-    <h1 class="ptitle">Want list</h1>
+    <h1 class="ptitle">Wish list</h1>
     <span class="iconspacer" aria-hidden="true"></span>
   </div>
   <p class="msg dim">Cards you’re after. Prices are checked each time you open this list, and drops since you added a card are shown in green.</p>
@@ -239,6 +240,7 @@
     <button type="button" id="bMore" class="btn outline grow">Scan more</button>
     <button type="button" id="bAdd" class="btn ruby grow">Add all to collection</button>
   </div>
+  <p class="small care" id="bCare" hidden>Storing these? <a id="bCareLink" target="_blank" rel="noopener sponsored">9-pocket binder pages on Amazon ↗</a> <span class="dim">As an Amazon Associate I earn from qualifying purchases.</span></p>
   <button type="button" id="bClear" class="link" style="margin-top:8px">Clear this stack</button>
 </main>
 
@@ -339,7 +341,7 @@
   <div class="rhero">
     <div class="rtop">
       <button id="backHome" class="roundbtn" aria-label="Back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
-      <span class="rtopr"><button id="wantBtn" class="roundbtn" aria-pressed="false" aria-label="Add to want list"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/></svg></button>
+      <span class="rtopr"><button id="wantBtn" class="pillbtn wishbtn" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/></svg><span id="wantLabel">Add to wish list</span></button>
       <button id="scanAgain" class="pillbtn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M7 12h10"/></svg>Scan another</button></span>
     </div>
     <div class="cardimg"><img id="rImg" alt=""></div>
@@ -384,8 +386,9 @@
     <section>
       <h2 class="h2">Looking to buy this card?</h2>
       <p class="small">Click the links below to find the best prices!</p>
-      <p class="dim small" id="affNote" hidden>Cardside may earn a small commission if you buy through these links, at no extra cost to you. <a href="privacy.html">Learn more</a></p>
+      <p class="dim small" id="affNote" hidden>Cardside may earn a small commission if you buy through these links, at no extra cost to you. As an Amazon Associate I earn from qualifying purchases. <a href="privacy.html">Learn more</a></p>
       <div class="pills" id="rLinks"></div>
+      <p class="small care" id="rCare" hidden>Keep it safe: <a id="rCareLink" target="_blank" rel="noopener sponsored"></a></p>
       <p class="dim small" id="rUpdated"></p>
     </section>
 

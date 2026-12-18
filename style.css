@@ -408,9 +408,10 @@ svg{flex:none}
 .checknote a{font-weight:600;color:inherit;text-decoration:underline;white-space:nowrap}
 #rVariants button .vp{display:block;font-size:12px;opacity:.8;margin-top:2px}
 .rtopr{display:flex;align-items:center;gap:8px}
-#wantBtn svg{stroke:currentColor}
-#wantBtn[aria-pressed=true]{color:var(--ruby-text)}
-#wantBtn[aria-pressed=true] svg{fill:var(--ruby-text)}
+.wishbtn svg{fill:none;stroke:var(--ruby-text)}
+.wishbtn[aria-pressed=true] svg{fill:var(--ruby-text)}
+.rtop{gap:8px}
+.rtopr{min-width:0;flex-wrap:wrap;justify-content:flex-end}
 .colnav{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px}
 .colnav .minitile{min-height:0;padding:12px 14px}
 .setlist{display:flex;flex-direction:column;gap:10px;margin-top:14px}
@@ -449,3 +450,5 @@ svg{flex:none}
 .stacktile{margin-top:12px}
 .binderc{font-size:15px;font-weight:700;color:#fff}
 #camera.binder #camLast,#camera.binder #camLastSpacer{display:none}
+.care{margin:10px 0 0}
+.care a{font-weight:600;color:inherit;text-decoration:underline}
