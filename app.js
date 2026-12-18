@@ -3,7 +3,7 @@
    Price source: TCGdex (free, no key), with pokemontcg.io as an extra until it shuts down. Everything runs in the browser. */
 
 // The app's version, shown at the bottom of Settings. Keep it equal to VERSION in sw.js (a test checks).
-const APP_VERSION = 'v45';
+const APP_VERSION = 'v46';
 const PTCG = 'https://api.pokemontcg.io/v2';
 const TCGDEX = 'https://api.tcgdex.net/v2/en';
 const PTCG_END = Date.UTC(2027, 2, 1);   // pokemontcg.io stops answering then (it moved to the paid Scrydex)
@@ -1068,7 +1068,7 @@ if (typeof document !== 'undefined') {
 
   async function openCamera() {
     show('camera');
-    binder.on = binder.next; binder.next = false; binder.needEmpty = false;
+    binder.on = binder.next; binder.next = false; binder.needEmpty = false; keptCard = null;
     $('#camera').classList.toggle('binder', binder.on); $('#binderDone').hidden = !binder.on; paintBinderCount();
     loadArt();   // the artwork index (for picture matching and checking number reads) loads while the camera warms up
     $('#camPicker').innerHTML = ''; $('#camera').classList.remove('picking'); $('#freeze').hidden = true; setGuide('searching'); $('#camType').hidden = false; $('#camShot').hidden = false;
@@ -1227,6 +1227,7 @@ if (typeof document !== 'undefined') {
           // "blown out" too, and those read fine, so an early tip would be wrong.
           if (weak.length === 4) cardSeenAt = 0; else if (!cardSeenAt) cardSeenAt = Date.now();
           const light = binder.on && binder.needEmpty ? 'Added — take it away and put the next card in the box'
+            : keptCard ? 'Saved to recent scans — put the next card in the box'
             : lk.glare > 0.12 && cardSeenAt && Date.now() - Math.max(cardSeenAt, startedAt) > 3000 ? 'Glare on the card — tilt it a little'
             : lk.lum < 45 ? ($('#torch').hidden ? 'Too dark — find more light' : 'Too dark — tap the light button') : '';
           // A busy or card-coloured background can hide an edge or two: if the card is held still and sharp anyway, take the picture.
@@ -1234,7 +1235,7 @@ if (typeof document !== 'undefined') {
           if (weak.length && nearlyN >= 3) { nearlyN = 0; steadyN = 0; await analyseSnap(false); }
           else if (weak.length) {
             steadyN = 0; setGuide('searching');
-            if (weak.length === 4) binder.needEmpty = false;   // binder mode: the last card was taken away
+            if (weak.length === 4) { binder.needEmpty = false; keptCard = null; }   // the last card was taken away
             const none = weak.length === 4, tip = none ? 'Put a card in the box' : `Line up the ${weak.join(' and ')} edge${weak.length > 1 ? 's' : ''} of the card with the box`;
             // A busy surface is the usual reason an edge won't show: after a few seconds, suggest a plain one.
             const busyTip = !none && busyAvg > BUSY_T && Date.now() - startedAt > 4000 ? 'Busy background — a plain, dark surface works best' : '';
@@ -1702,6 +1703,11 @@ if (typeof document !== 'undefined') {
     if (rec) { rec.method = how; rec.shown = shown; }
     else { lastRec = { t: Date.now(), live: true, th: thumb($('#freeze'), 0, 0, $('#freeze').width || 1, $('#freeze').height || 1, 110), fl: '', method: 'live · ' + how, shown, ms: Date.now() - startedAt }; scanLog.unshift(lastRec); saveLog(); }
     if (binder.on && cards.length === 1) { binderAdd(cards[0], how); return; }
+    if (keptCard && cards.length === 1 && sameRecent(keptCard, cards[0])) {   // "Scan another": the card just kept is still in the box
+      scanning = false; clearTimeout(loopTimer);
+      camStatus('Already scanned: ' + cards[0].name, 'Take it away and put the next card in the box', false);
+      setTimeout(resumeScan, 800); return;
+    }
     setGuide('found'); $('#camType').hidden = true; $('#camShot').hidden = true;
     $('#camera').classList.add('picking');   // the bottom button bar would sit on top of the choices and swallow taps
     setSteps(3);
@@ -1718,7 +1724,7 @@ if (typeof document !== 'undefined') {
   }
 
   // "Card found" sheet: what was matched and its headline price, before opening the full result.
-  let foundCard = null;
+  let foundCard = null, keptCard = null;   // keptCard: kept with "Scan another" and maybe still in the box
   function showFound(card, how) {
     foundCard = card;
     const p = priceFor(card, null), total = card.total ? '/' + card.total : '';
@@ -2041,9 +2047,9 @@ if (typeof document !== 'undefined') {
   const sameRecent = (a, b) => recentKey(a) === recentKey(b) ||
     (a.refs || []).some(r => (b.refs || []).some(q => r.src === q.src && r.id === q.id && (r.lang || 'en') === (q.lang || 'en')));
   recent = recent.filter((x, i) => recent.findIndex(y => sameRecent(x, y)) === i);
-  function recordRecent(c) {
+  function recordRecent(c, variant = currentVariant) {
     if (!c || !c.refs || !c.refs.length) return;
-    const p = priceFor(c, currentVariant);
+    const p = priceFor(c, variant);
     const entry = { refs: c.refs, name: c.name, setName: c.setName || '', number: c.number || '', total: c.total || '', thumb: c.thumb || '', image: c.image || '',
       lang: c.lang || 'en', graded: c.graded || '', price: p.price, currency: p.currency, variant: p.variant, at: Date.now() };
     recent = [entry, ...recent.filter(x => !sameRecent(x, entry))].slice(0, 60);
@@ -2887,6 +2893,13 @@ if (typeof document !== 'undefined') {
   /* ---------- Wiring ---------- */
   $('#fSee').addEventListener('click', () => { const c = foundCard; if (!c) return; mark('accepted'); closeCamera(); showResult(c, undefined, true); });
   $('#fNot').addEventListener('click', () => { mark('wrong'); resumeScan(); });
+  // Keep the match (it goes to Recent scans) and go straight back to scanning.
+  $('#fNext').addEventListener('click', () => {
+    const c = foundCard; if (!c) return;
+    mark('accepted · scan another'); recordRecent(c, null); keptCard = c;
+    try { renderHome(); } catch (e) {}
+    toast('Saved to recent scans'); resumeScan();
+  });
   $('#camPicker').addEventListener('click', e => { if (e.target.closest && e.target.closest('#camPickNo')) { mark('wrong'); resumeScan(); } });
   $('#rCond').addEventListener('click', e => { const b = e.target.closest('button[data-c]'); if (!b) return; rCond = b.dataset.c; paintYours(); });
   $('#rLess').addEventListener('click', () => { rQty = Math.max(1, rQty - 1); paintYours(); });
