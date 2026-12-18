@@ -3,7 +3,7 @@
    Price source: TCGdex (free, no key), with pokemontcg.io as an extra until it shuts down. Everything runs in the browser. */
 
 // The app's version, shown at the bottom of Settings. Keep it equal to VERSION in sw.js (a test checks).
-const APP_VERSION = 'v42';
+const APP_VERSION = 'v43';
 const PTCG = 'https://api.pokemontcg.io/v2';
 const TCGDEX = 'https://api.tcgdex.net/v2/en';
 const PTCG_END = Date.UTC(2027, 2, 1);   // pokemontcg.io stops answering then (it moved to the paid Scrydex)
@@ -758,7 +758,7 @@ if (typeof document !== 'undefined') {
       if (view === 'binder') renderBinder();
       if (view === 'setview') renderSetView();
       if (view === 'allsets') renderAllSets();
-      if (view === 'wants') { renderWants(); refreshWants(); }
+      if (view === 'wants') { renderWants(); refreshWants(); paintAlerts(); }
     }
     window.scrollTo(0, 0);
     document.querySelectorAll('.tabview').forEach(v => { v.scrollTop = 0; });
@@ -1051,7 +1051,7 @@ if (typeof document !== 'undefined') {
 
   // Scanning works from a still picture: watch for the card lining up and holding steady, take a snapshot, freeze it,
   // and do all the reading on that picture, so nobody has to hold the card while the camera focuses.
-  let snapEl = null, steadyN = 0, nearlyN = 0, prevLook = null, coolUntil = 0, busyAvg = 0;
+  let snapEl = null, steadyN = 0, nearlyN = 0, prevLook = null, coolUntil = 0, busyAvg = 0, cardSeenAt = 0;
   const BUSY_T = 6;   // busyness above which the background tip shows (fake camera: plain table 0, noisy wood grain 11)
   const SRC = () => snapEl || $('#video');
   const srcW = v => v.videoWidth || v.width, srcH = v => v.videoHeight || v.height;
@@ -1146,7 +1146,11 @@ if (typeof document !== 'undefined') {
           if (DEBUG) window._lk = { ...lk, busyAvg };
           const e = lk.edges, weak = Object.keys(e).filter(k => e[k] < 0.6);
           const still = lk.diff < 4, sharp = lk.sharp >= bestSharp * 0.8;
-          const light = lk.glare > 0.12 ? 'Glare on the card — tilt it a little'
+          // Glare tip only once a card has sat in the box unread for 3 s: white trainer cards and bright borders read as
+          // "blown out" too, and those read fine, so an early tip would be wrong.
+          if (weak.length === 4) cardSeenAt = 0; else if (!cardSeenAt) cardSeenAt = Date.now();
+          const light = binder.on && binder.needEmpty ? 'Added — take it away and put the next card in the box'
+            : lk.glare > 0.12 && cardSeenAt && Date.now() - Math.max(cardSeenAt, startedAt) > 3000 ? 'Glare on the card — tilt it a little'
             : lk.lum < 45 ? ($('#torch').hidden ? 'Too dark — find more light' : 'Too dark — tap the light button') : '';
           // A busy or card-coloured background can hide an edge or two: if the card is held still and sharp anyway, take the picture.
           nearlyN = weak.length && weak.length <= 2 && still && sharp ? nearlyN + 1 : 0;
@@ -1645,7 +1649,7 @@ if (typeof document !== 'undefined') {
     $('#fName').textContent = card.name || '';
     $('#fMeta').textContent = [card.setName, card.number && '#' + card.number + total, card.rarity].filter(Boolean).join(' · ');
     $('#fHow').textContent = how;
-    $('#fLabel').textContent = REGION === 'eu' ? 'Cardmarket trend' : 'TCGplayer market';
+    $('#fLabel').textContent = useCm(card) ? 'Cardmarket trend' : 'TCGplayer market';
     $('#fVal').textContent = p.price != null ? money(p.price, p.currency) : 'See prices';
     camMode(true);
     setTimeout(() => $('#fSee').focus({ preventScroll: true }), 50);
@@ -1691,14 +1695,17 @@ if (typeof document !== 'undefined') {
   }
 
   let showTok = 0;
-  const hasRegionPrice = c => REGION === 'eu' ? cmList(c).some(x => x.trend || x.avg) : hasTcg(c);
+  // Cardmarket (EUR) prices are used in Europe, and in the US for cards TCGplayer doesn't list (most Japanese and other
+  // non-English cards), so those still get a price instead of none.
+  const useCm = c => REGION === 'eu' || (!hasTcg(c) && cmList(c).some(x => x.trend || x.avg));
+  const hasRegionPrice = c => useCm(c) ? cmList(c).some(x => x.trend || x.avg) : hasTcg(c);
 
   async function showResult(card, preferVariant, scan = false) {
     show('result');
     const tok = ++showTok;
     current = card; currentVariant = preferVariant || null;
     rCond = 'NM'; rQty = 1; rBest = null; paintYours();
-    $('#saveMsg').textContent = ''; $('#saveLabel').textContent = 'Add to collection'; $('#rTable').innerHTML = ''; $('#rVariants').innerHTML = ''; $('#rVariantsWrap').hidden = true; $('#rCheck').hidden = true; $('#rLinks').innerHTML = ''; $('#rUpdated').textContent = '';
+    $('#saveMsg').textContent = ''; $('#saveLabel').textContent = 'Add to collection'; $('#rTable').innerHTML = ''; $('#rVariants').innerHTML = ''; $('#rVariantsWrap').hidden = true; $('#rCheck').hidden = true; $('#rEbay').hidden = true; ebayFor = ''; $('#rLinks').innerHTML = ''; $('#rUpdated').textContent = '';
     $('#rName').textContent = card.name || ''; paintChips(card); paintWantBtn();
     $('#rImg').src = card.image || card.thumb || ''; $('#rImg').alt = card.name || '';
     resultLoading(true);
@@ -1748,7 +1755,7 @@ if (typeof document !== 'undefined') {
   }
 
   function defaultVariant(c) {
-    const first = REGION === 'eu' ? cmList(c)[0] : (hasTcg(c) ? c.tcg.variants[0] : null);
+    const first = useCm(c) ? cmList(c)[0] : (hasTcg(c) ? c.tcg.variants[0] : null);
     return first ? first.key : null;
   }
 
@@ -1757,7 +1764,7 @@ if (typeof document !== 'undefined') {
       ['TCGplayer', affiliateUrl(tcgplayerUrl(c, currentVariant, AFFILIATE.tcgplayerImpact ? '' : c.tcg && c.tcg.url), 'result')],
       ['eBay', affiliateUrl(ebayUrl(c), 'result')],
       ['Cardmarket', (c.cm && c.cm.url) || `https://www.cardmarket.com/en/Pokemon/Products/Search?searchString=${encodeURIComponent(c.name)}`]
-    ].filter(([n]) => !(REGION === 'us' && n === 'Cardmarket') && !(REGION === 'eu' && n === 'TCGplayer'))
+    ].filter(([n]) => !(!useCm(c) && n === 'Cardmarket') && !(REGION === 'eu' && n === 'TCGplayer'))
       .map(([n, u]) => `<a href="${esc(u)}" target="_blank" rel="noopener sponsored">${n} ↗</a>`).join('');
     $('#affNote').hidden = !affiliateOn();
     // Card care on Amazon (US store only): a magnetic holder for a valuable card, sleeves and toploaders otherwise.
@@ -1771,7 +1778,7 @@ if (typeof document !== 'undefined') {
   }
 
   function renderResult() {
-    const c = current, eu = REGION === 'eu';
+    const c = current, eu = useCm(c);
     const vars = !eu && hasTcg(c) ? c.tcg.variants : [];
     const cms = eu ? cmList(c).filter(x => x.trend || x.avg) : [];
     const opts = eu ? cms : vars; // printings the user can switch between
@@ -1787,7 +1794,7 @@ if (typeof document !== 'undefined') {
       paintRange(v.low, v.mid, v.high, v.best, 'USD');
     } else if (v) {
       $('#rBarWrap').hidden = true;
-      $('#rValLabel').textContent = 'Cardmarket price trend (Europe)' + (v.name ? ' · ' + v.name : '');
+      $('#rValLabel').textContent = 'Cardmarket price trend (Europe)' + (v.name ? ' · ' + v.name : '') + (REGION === 'us' ? ' · TCGplayer doesn’t list this card' : '');
       $('#rVal').textContent = money(v.trend || v.avg, 'EUR');
       $('#rRange').textContent = v.low ? `Lowest listing ${money(v.low, 'EUR')}` : '';
     } else {
@@ -1834,6 +1841,31 @@ if (typeof document !== 'undefined') {
       (c.graded ? `${upd.length ? ' · ' : ''}Graded ${c.graded}: the prices above are for ungraded cards, so check the listings below.` : '');
     renderLinks(c);
     paintWantBtn();
+    loadEbay(c);
+  }
+
+  // Live eBay listings for this card (US): "On eBay now: 12 from $4.25" and the three cheapest, through your eBay Partner
+  // Network links. Comes from /api/ebay (eBay's own API, needs keys in Cloudflare); hidden when that isn't set up or finds nothing.
+  const ebayCache = new Map();
+  let ebayFor = '';
+  async function loadEbay(c) {
+    const el = $('#rEbay');
+    const q = `${c.name} ${c.number || ''}${c.total ? '/' + c.total : ''}`.replace(/\s+/g, ' ').trim();
+    const key = q + '|' + (c.graded ? 1 : 0);
+    if (REGION !== 'us' || !c.name || !c.number) { el.hidden = true; ebayFor = ''; return; }
+    if (key === ebayFor) return;   // already showing (or loading) this card
+    ebayFor = key; el.hidden = true;
+    let r = ebayCache.get(key);
+    if (!r) {
+      r = fetch(`/api/ebay?q=${encodeURIComponent(q)}&num=${encodeURIComponent(bareNumber(String(c.number)))}${c.graded ? '&graded=1' : ''}`)
+        .then(x => x.ok ? x.json() : null).catch(() => null);
+      ebayCache.set(key, r);
+    }
+    const d = await r;
+    if (ebayFor !== key || !d || !d.configured || !d.items || !d.items.length) { if (d === null) ebayCache.delete(key); return; }
+    el.innerHTML = `<div class="eh">On eBay now: <b>${d.count} ${d.count === 1 ? 'listing' : 'listings'}</b> from <b>${esc(money(d.from, d.currency))}</b></div>
+      <div class="ei">${d.items.map(it => `<a href="${esc(it.url)}" target="_blank" rel="noopener sponsored">${it.image ? `<img src="${esc(it.image)}" alt="" loading="lazy">` : ''}<div class="ep">${esc(money(it.price, it.currency))}</div>${it.shipping != null ? `<div class="es">${it.shipping ? '+' + esc(money(it.shipping, it.currency)) + ' shipping' : 'Free shipping'}</div>` : ''}<div class="et">${esc(it.title)}</div></a>`).join('')}</div>`;
+    el.hidden = false;
   }
 
   // Low–high listing range with the market price marked.
@@ -1883,7 +1915,7 @@ if (typeof document !== 'undefined') {
   const saveCol = () => { try { localStorage.setItem(KEY, JSON.stringify(col)); } catch (e) { toast('Couldn’t save — storage is full or blocked.'); } };
 
   function priceFor(card, variantKey) {
-    if (REGION === 'eu') {
+    if (useCm(card)) {
       const list = cmList(card).filter(x => x.trend || x.avg);
       const v = list.find(x => x.key === variantKey) || list[0];
       if (v) return { price: v.trend || v.avg, currency: 'EUR', variant: v.key, variantName: v.name };
@@ -2043,7 +2075,7 @@ if (typeof document !== 'undefined') {
   const WANT_KEY = 'card-scanner-wants';
   let wants = [];
   try { wants = JSON.parse(localStorage.getItem(WANT_KEY) || '[]'); if (!Array.isArray(wants)) wants = []; } catch (e) { wants = []; }
-  const saveWants = () => { try { localStorage.setItem(WANT_KEY, JSON.stringify(wants)); } catch (e) { toast('Couldn’t save — storage is full or blocked.'); } };
+  const saveWants = () => { try { localStorage.setItem(WANT_KEY, JSON.stringify(wants)); } catch (e) { toast('Couldn’t save — storage is full or blocked.'); } syncAlertsSoon(); };
   const isWanted = c => !!c && wants.some(w => sameRecent(w, c));
   // Change since the card was added (negative = cheaper); null when it can't be compared.
   const wantChange = w => num(w.addPrice) && num(w.price) && w.currency === w.addCurrency ? w.price - w.addPrice : null;
@@ -2117,6 +2149,63 @@ if (typeof document !== 'undefined') {
     if (x) { wants.splice(+x.dataset.x, 1); saveWants(); renderWants(); return; }
     if (o) { const w = wants[+o.dataset.open]; if (w) showResult({ ...w, partial: true, tcg: null, cm: null }, w.variant); }
   });
+  /* ---------- Price-drop alerts (needs the alerts service set up in Cloudflare; hidden otherwise) ---------- */
+  const ALERT_KEY = 'card-scanner-alerts';
+  const alertsOn = () => { try { return localStorage.getItem(ALERT_KEY) === '1'; } catch (e) { return false; } };
+  let alertCfgP = null;
+  const alertConfig = () => (alertCfgP = alertCfgP || fetch('/api/alerts', { cache: 'no-store' }).then(r => r.ok ? r.json() : { configured: false }).catch(() => { alertCfgP = null; return { configured: false }; }));
+  const canPush = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+  const homeScreenApp = () => !!(window.navigator.standalone || (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches));
+  const fromB64url = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((s.length + 3) % 4)), c => c.charCodeAt(0));
+  async function paintAlerts() {
+    const cfg = await alertConfig(), row = $('#alertRow');
+    row.hidden = !cfg.configured || !wants.length;
+    if (row.hidden) return;
+    const ok = canPush(), on = ok && alertsOn() && Notification.permission === 'granted';
+    $('#alertBtn').textContent = on ? 'Turn off' : 'Turn on';
+    $('#alertBtn').className = 'btn ' + (on ? 'outline' : 'ruby');
+    $('#alertBtn').disabled = !ok;
+    $('#alertNote').textContent = !ok
+      ? (/iPhone|iPad|iPod/.test(navigator.userAgent) && !homeScreenApp() ? 'On iPhone, add Cardside to your Home Screen first (Share → Add to Home Screen), then turn alerts on from there.' : 'This browser can’t show notifications.')
+      : on ? 'On: you’ll get a notification when a card here gets cheaper.'
+      : Notification.permission === 'denied' ? 'Notifications are blocked for this site. Allow them in your browser settings, then try again.'
+      : 'Get a notification when a card on your wish list gets cheaper.';
+  }
+  // What the alerts service needs: each wanted card's TCGdex id, name and the price when it was added.
+  const alertItems = () => wants.map(w => {
+    const r = (w.refs || []).find(x => x.src === 'tcgdex' && (!x.lang || x.lang === 'en'));
+    return r ? { id: r.id, name: w.name, base: num(w.addPrice), cur: w.addCurrency || w.currency || 'USD', variant: w.variant || null } : null;
+  }).filter(Boolean);
+  async function syncAlerts() {
+    if (!alertsOn() || !canPush()) return;
+    try {
+      const sub = await (await navigator.serviceWorker.ready).pushManager.getSubscription();
+      if (!sub) { localStorage.removeItem(ALERT_KEY); return; }
+      await fetch('/api/alerts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sub: sub.toJSON(), items: alertItems(), region: REGION }) });
+    } catch (e) {}
+  }
+  let alertSyncT = 0;
+  const syncAlertsSoon = () => { if (alertsOn()) { clearTimeout(alertSyncT); alertSyncT = setTimeout(syncAlerts, 1500); } };
+  $('#alertBtn').addEventListener('click', async e => {
+    const b = e.currentTarget; b.disabled = true;
+    try {
+      const reg = await navigator.serviceWorker.ready;
+      if (alertsOn() && Notification.permission === 'granted') {
+        const sub = await reg.pushManager.getSubscription();
+        if (sub) { await fetch('/api/alerts', { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ endpoint: sub.endpoint }) }).catch(() => {}); await sub.unsubscribe().catch(() => {}); }
+        localStorage.removeItem(ALERT_KEY); toast('Price-drop alerts are off');
+      } else {
+        if (await Notification.requestPermission() !== 'granted') { toast('Notifications weren’t allowed'); return; }
+        const cfg = await alertConfig();
+        const sub = (await reg.pushManager.getSubscription()) || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: fromB64url(cfg.key) });
+        localStorage.setItem(ALERT_KEY, '1');
+        await syncAlerts();
+        toast('Price-drop alerts are on');
+      }
+    } catch (err) { toast('Couldn’t change alerts. Try again.'); }
+    finally { b.disabled = false; paintAlerts(); }
+  });
+
   $('#openWants').addEventListener('click', () => show('wants'));
   $('#wantsBack').addEventListener('click', () => show('collection'));
   $('#hWants').addEventListener('click', () => show('wants'));
@@ -2250,6 +2339,12 @@ if (typeof document !== 'undefined') {
     try { if (navigator.vibrate) navigator.vibrate(30); } catch (e) {}
     setTimeout(resumeScan, 900);
   }
+  // Printing picker for a stacked card (holo, reverse holo …), each with its price; plain text when there's only one.
+  function printingPick(c, p, i) {
+    const cm = useCm(c), opts = cm ? cmList(c).filter(x => x.trend || x.avg) : (hasTcg(c) ? c.tcg.variants : []);
+    if (opts.length < 2) return p && p.variantName ? ' · ' + esc(p.variantName) : '';
+    return ` <select class="bvar" data-v="${i}" aria-label="Printing of ${esc(c.name)}">` + opts.map(o => `<option value="${esc(o.key)}"${p && p.variant === o.key ? ' selected' : ''}>${esc(o.name || 'Standard')} · ${esc(money(cm ? (o.trend || o.avg) : o.best, cm ? 'EUR' : 'USD'))}</option>`).join('') + '</select>';
+  }
   function renderBinder() {
     const t = binderTotal(), n = binder.items.length;
     $('#bTotal').textContent = moneyZ(t.sum, t.cur);
@@ -2263,10 +2358,14 @@ if (typeof document !== 'undefined') {
       const c = x.card;
       return `<div class="wantrow"><button type="button" class="wimg" data-open="${i}" aria-label="See prices for ${esc(c.name)}">${img(c.thumb || c.image)}</button>
         <div><div class="wn">${esc(c.name)}</div><div class="wm">${esc([c.setName, c.number && '#' + c.number + (c.total ? '/' + c.total : '')].filter(Boolean).join(' · '))}</div>
-          <div class="wp">${x.p && num(x.p.price) ? esc(money(x.p.price, x.p.currency)) + (x.p.variantName ? ' · ' + esc(x.p.variantName) : '') : 'No price yet'}</div></div>
+          <div class="wp">${x.p && num(x.p.price) ? esc(money(x.p.price, x.p.currency)) : 'No price yet'}${printingPick(c, x.p, i)}</div></div>
         <button type="button" class="wx" data-x="${i}" aria-label="Remove ${esc(c.name)}">×</button></div>`;
     }).join('');
   }
+  $('#bList').addEventListener('change', e => {
+    const sel = e.target.closest('select[data-v]'), it = sel && binder.items[+sel.dataset.v];
+    if (it) { it.p = priceFor(it.card, sel.value); saveBinder(); renderBinder(); }
+  });
   $('#bList').addEventListener('click', e => {
     const x = e.target.closest('[data-x]'), o = e.target.closest('[data-open]');
     if (x) { binder.items.splice(+x.dataset.x, 1); saveBinder(); renderBinder(); return; }
@@ -2567,5 +2666,13 @@ if (typeof document !== 'undefined') {
   }
   dispInfo(); window.addEventListener('resize', dispInfo);
   show('home');
+  // Links from the card and set web pages: /?card=<TCGdex id> opens that card's prices, /?set=<id> opens the set's card list.
+  try {
+    const q = new URLSearchParams(location.search), cid = q.get('card'), sid = q.get('set'), ok = v => v && /^[A-Za-z0-9.-]{1,60}$/.test(v);
+    if (ok(cid)) showResult({ name: '', number: '', total: '', setName: '', image: '', thumb: '', refs: [{ src: 'tcgdex', id: cid }], partial: true, tcg: null, cm: null });
+    else if (ok(sid)) openSetView(sid, 'allsets');
+    else if (q.get('view') === 'wishlist') show('wants');
+    if (cid || sid || q.get('view')) history.replaceState(null, '', location.pathname);
+  } catch (e) {}
 })();
 }

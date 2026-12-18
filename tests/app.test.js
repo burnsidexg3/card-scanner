@@ -470,3 +470,76 @@ test('byCardNumber orders cards by their number', () => {
   const ids = ['TG02', '010', '2', 'SV001', '001', 'H1', '100', 'TG10', 'TG01', '09a', '9', 'H10', 'H2'];
   assert.deepEqual(ids.slice().sort(A.byCardNumber), ['001', '2', '9', '09a', '010', '100', 'H1', 'H2', 'H10', 'SV001', 'TG01', 'TG02', 'TG10']);
 });
+
+test('service worker leaves /api/ alone and fetches the web pages fresh', () => {
+  const sw = require('fs').readFileSync(require('path').join(__dirname, '..', 'sw.js'), 'utf8');
+  // the regex literal on the rule's line: between "&& " and ".test(url.pathname)"
+  const rule = mark => { const line = sw.split('\n').find(l => l.includes(mark) && l.includes('.test(url.pathname)')); return eval(line.slice(line.indexOf('&& ') + 3, line.indexOf('.test(url.pathname)'))); };
+  const re = rule('api');
+  assert.ok(re.test('/api/ebay'));
+  assert.ok(!re.test('/apis.html'));
+  const pages = rule('(cards|sets)');
+  for (const p of ['/cards/sv01-245', '/sets', '/sets/sv01', '/sitemap.xml']) assert.ok(pages.test(p), p);
+  for (const p of ['/', '/index.html', '/setsx', '/data/sets.json']) assert.ok(!pages.test(p), p);
+});
+
+test('eBay listings: keep this card, ungraded, cheapest first, through the affiliate link', async () => {
+  const E = await import('../functions/_lib/ebay.mjs');
+  const it = (title, price, extra = {}) => ({ title, price: { value: String(price), currency: 'USD' }, itemWebUrl: 'https://www.ebay.com/itm/1', itemAffiliateWebUrl: 'https://www.ebay.com/itm/1?campid=5339285323', image: { imageUrl: 'https://i.ebayimg.com/x.jpg' }, ...extra });
+  const json = { itemSummaries: [
+    it('Gardevoir ex 245/198 Scarlet Violet SIR NM', 61),
+    it('Gardevoir ex 245/198 PSA 10 Gem Mint', 300),
+    it('Gardevoir ex 086/198 Scarlet Violet', 2),                // another card with the same name
+    it('Pokemon lot 50 cards incl Gardevoir ex 245', 20),          // a lot
+    it('Gardevoir ex SIR 245 Scarlet & Violet base', 55, { shippingOptions: [{ shippingCost: { value: '4.00' } }] }),
+    it('Gardevoir ex 2450 fake', 1)
+  ] };
+  const raw = E.shapeListings(json, { num: '245' });
+  assert.equal(raw.count, 2);
+  assert.deepEqual(raw.items.map(x => x.price), [55, 61]);
+  assert.equal(raw.from, 55);
+  assert.match(raw.items[1].url, /campid=5339285323/);
+  const graded = E.shapeListings(json, { num: '245', graded: true });
+  assert.deepEqual(graded.items.map(x => x.price), [300]);
+  assert.equal(E.shapeListings({}, { num: '1' }).count, 0);
+  // the search sends the app token and the campaign header
+  const calls = [];
+  const fake = async (url, init) => { calls.push({ url, init }); return { ok: true, json: async () => (/oauth2/.test(url) ? { access_token: 'T', expires_in: 7200 } : json) }; };
+  const out = await E.searchEbay({ EBAY_CLIENT_ID: 'id', EBAY_CLIENT_SECRET: 'sec' }, 'Gardevoir ex 245/198', { num: '245' }, fake);
+  assert.equal(out.count, 2);
+  assert.match(calls[0].init.headers.Authorization, /^Basic /);
+  assert.equal(calls[1].init.headers.Authorization, 'Bearer T');
+  assert.match(calls[1].init.headers['X-EBAY-C-ENDUSERCTX'], /affiliateCampaignId=5339285323/);
+  assert.match(calls[1].url, /category_ids=183454/);
+});
+
+test('price-drop alerts: drop rule, message and a valid VAPID signature', async () => {
+  const P = await import('../functions/_lib/push.mjs');
+  const items = [
+    { id: 'a', name: 'Charizard', base: 100, cur: 'USD' },
+    { id: 'b', name: 'Pikachu', base: 5, cur: 'USD' },
+    { id: 'c', name: 'Mew', base: 10, last: 8, cur: 'USD' },      // alerted at 8 already
+    { id: 'd', name: 'Eevee', base: 3, cur: 'EUR' }
+  ];
+  const prices = new Map([['a', { price: 85, cur: 'USD' }], ['b', { price: 4.7, cur: 'USD' }], ['c', { price: 7.9, cur: 'USD' }], ['d', { price: 1, cur: 'USD' }]]);
+  const drops = P.priceDrops(items, prices);
+  assert.deepEqual(drops.map(d => d.item.id), ['a']);   // b: under 50 cents, c: under 10% since the last alert, d: other currency
+  assert.match(P.dropMessage(drops).title, /Price drop: Charizard/);
+  assert.match(P.dropMessage(drops).body, /Now \$85\.00 \(was \$100\.00\)/);
+  assert.match(P.dropMessage([...drops, { item: items[1], price: 1 }]).title, /2 cards on your wish list got cheaper/);
+
+  const kp = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
+  const env = { VAPID_PUBLIC_KEY: P.b64url(await crypto.subtle.exportKey('raw', kp.publicKey)), VAPID_PRIVATE_KEY: (await crypto.subtle.exportKey('jwk', kp.privateKey)).d };
+  const auth = await P.vapidAuth('https://fcm.googleapis.com/fcm/send/abc', env, Date.UTC(2026, 11, 17));
+  const [, jwt, k] = /^vapid t=([^,]+), k=(.+)$/.exec(auth);
+  assert.equal(k, env.VAPID_PUBLIC_KEY);
+  const [h, p, s] = jwt.split('.');
+  const claims = JSON.parse(new TextDecoder().decode(P.unb64url(p)));
+  assert.equal(claims.aud, 'https://fcm.googleapis.com');
+  assert.equal(claims.sub, 'https://cardside.app');
+  assert.ok(await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, kp.publicKey, P.unb64url(s), new TextEncoder().encode(h + '.' + p)));
+  const sent = [];
+  assert.equal(await P.sendPush('https://push.example/x', env, async (u, init) => { sent.push(init); return { status: 201, ok: true }; }), 'ok');
+  assert.equal(sent[0].headers.TTL, '86400');
+  assert.equal(await P.sendPush('https://push.example/x', env, async () => ({ status: 410, ok: false })), 'gone');
+});

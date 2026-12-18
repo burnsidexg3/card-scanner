@@ -1,0 +1,4 @@
+# local Cloudflare test files (never commit: .dev.vars holds secrets)
+.wrangler/
+.dev.vars
+node_modules/

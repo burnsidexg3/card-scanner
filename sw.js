@@ -1,7 +1,7 @@
 'use strict';
 /* Offline support: keep the app itself and the text-reader files so the page opens without a connection.
    Price lookups always go to the network (stale prices would be misleading), so they are never cached. */
-const VERSION = 'v42';
+const VERSION = 'v43';
 const SHELL = `card-scanner-shell-${VERSION}`;
 const LIBS = `card-scanner-libs-${VERSION}`;
 const FILES = ['./', 'index.html', 'app.js', 'style.css', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png', 'icon-maskable-512.png', 'favicon-32.png', 'privacy.html'];
@@ -36,6 +36,17 @@ self.addEventListener('fetch', e => {
     return;
   }
 
+  // Server pieces: live answers (eBay listings, alerts) are never saved; the card and set web pages are fetched fresh and
+  // their saved copy is used only offline.
+  if (url.origin === self.location.origin && /^\/api\//.test(url.pathname)) return;
+  if (url.origin === self.location.origin && /^\/(cards|sets)(\/|$)|^\/sitemap\.xml$/.test(url.pathname)) {
+    e.respondWith(fetch(req).then(res => {
+      if (res && res.ok) { const copy = res.clone(); caches.open(SHELL).then(c => c.put(req, copy)); }
+      return res;
+    }).catch(() => caches.open(SHELL).then(c => c.match(req)).then(hit => hit || Response.error())));
+    return;
+  }
+
   // The app's own files: show the saved copy straight away and refresh it in the background.
   if (url.origin === self.location.origin) {
     e.respondWith(caches.open(SHELL).then(async cache => {
@@ -58,4 +69,28 @@ self.addEventListener('fetch', e => {
     }));
   }
   // Everything else (price APIs, card images) goes straight to the network.
+});
+
+// Price-drop alerts: the push carries no data, it only wakes this worker, which fetches the message for this phone
+// (looked up by a hash of its push address) and shows it. Tapping it opens the wish list.
+async function endpointHash() {
+  const sub = await self.registration.pushManager.getSubscription();
+  if (!sub) return '';
+  const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(sub.endpoint));
+  return [...new Uint8Array(d)].map(b => b.toString(16).padStart(2, '0')).join('');
+}
+self.addEventListener('push', e => {
+  e.waitUntil((async () => {
+    let m = { title: 'Cardside', body: 'A card on your wish list got cheaper.', url: '/?view=wishlist' };
+    try { const k = await endpointHash(); const r = k && await fetch('/api/alerts/msg?k=' + k, { cache: 'no-store' }); if (r && r.ok) m = { ...m, ...(await r.json()) }; } catch (x) {}
+    await self.registration.showNotification(m.title, { body: m.body, icon: '/icon-192.png', badge: '/favicon-32.png', tag: 'price-drop', data: { url: m.url } });
+  })());
+});
+self.addEventListener('notificationclick', e => {
+  e.notification.close();
+  const url = (e.notification.data && e.notification.data.url) || '/';
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(list => {
+    const open = list.find(c => new URL(c.url).origin === self.location.origin);
+    return open ? open.navigate(url).then(c => (c || open).focus()) : self.clients.openWindow(url);
+  }));
 });

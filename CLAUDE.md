@@ -5,7 +5,9 @@ Context for Claude Code sessions working on this repo. Read this first.
 ## What this is
 **Cardside — Value Finding Card Scanner.** A Pokémon card scanner web app: point the phone camera at a card, it reads the card and shows the market price. Live at **https://cardside.app**.
 
-- Plain static PWA: `index.html`, `style.css`, `app.js`, `sw.js`, `manifest.webmanifest`, icons. **No build step, no server, no account, no API keys.**
+- Static PWA: `index.html`, `style.css`, `app.js`, `sw.js`, `manifest.webmanifest`, icons. **No build step, no account.** The app works with only these files.
+- **Cloudflare Pages Functions** (`functions/`, routed only for the paths in `_routes.json`, free tier) add server pieces the static app can't do: the search-engine pages `/cards/<TCGdex id>`, `/sets`, `/sets/<id>` and `/sitemap.xml` (rendered from TCGdex + `data/`, reusing `app.js` helpers; `robots.txt` points at the sitemap), `/api/ebay` (live eBay listings via the Browse API) and `/api/alerts` (price-drop push alerts). Each server piece answers `{ configured: false }` and the app hides it until its settings exist. Settings live in Cloudflare Pages → Settings, never in the repo: `EBAY_CLIENT_ID`, `EBAY_CLIENT_SECRET` (eBay production keyset); `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `ALERTS_RUN_TOKEN` and a KV namespace bound as `ALERTS` (alerts). Test locally with `wrangler pages dev . --kv ALERTS` and a git-ignored `.dev.vars`. Pages Functions may make only 50 outside requests each, so `/api/alerts/run` works in small batches (cursor). The eBay Browse API allows about 5,000 calls a day: answers are edge-cached for an hour, and the card web pages don't call it.
+- The app opens `/?card=<TCGdex id>` on that card, `/?set=<id>` on that set and `/?view=wishlist` on the wish list (links from the web pages and alert notifications).
 - Hosted on **Cloudflare Pages**, which auto-deploys every push to `main`. `version.txt` is a deploy marker: check `https://cardside.app/version.txt` to confirm a deploy went live. `_headers` sets security headers and `no-cache` on `sw.js`.
 - The owner (burnsidexg3) mostly works from a phone and is not a developer: explain changes in plain words, and send screenshots when the look changes.
 
@@ -27,13 +29,14 @@ Context for Claude Code sessions working on this repo. Read this first.
 - `refresh-top.yml`: daily, commits "Refresh top cards data".
 - `build-art-index.yml`: weekly, rebuilds the artwork index and runs `scripts/art-selftest.js`.
 - `embed-experiment.yml`: manual-only accuracy experiment (AI image embeddings). Not part of the app.
+- `price-alerts.yml`: daily, calls `/api/alerts/run` with the `ALERTS_RUN_TOKEN` repository secret (does nothing without it).
 
 ## Rules for every change
 1. **Before pushing, always** `git fetch origin main && git rebase origin/main`. The bots and other sessions push often, so a push without this gets rejected.
 2. **Bump `VERSION` in `sw.js`** (e.g. `v34` → `v35`) on every release that changes app files, or phones keep the old cached version. Bump `APP_VERSION` at the top of `app.js` to match (shown at the bottom of Settings; a test checks they match). Add any new app file to the shell list in `sw.js`.
 3. **Run the tests:** `node --test tests/app.test.js` (run the file directly: `node --test tests/` gives a false failure). All must pass.
 4. Check the real flow in a headless browser when the UI or scanning changes (Playwright + Chrome, serve with `python3 -m http.server 8765`, fake camera via Chrome flags, mock the price APIs and the Tesseract CDN).
-5. Keep it static and free: no backend, no paid APIs, no keys in the repo.
+5. Keep it free: the app itself stays static; server pieces only as small Pages Functions on the free tier, no paid APIs, no keys or secrets in the repo.
 6. Keep the README in sync with user-facing changes.
 
 ## Design

@@ -24,7 +24,13 @@ Scan a Pokémon card with your phone's camera and see its current market price.
 - Dark by default; choose Light or Auto (follow the phone) in Settings.
 - Home shows your collection value and how it changed since your last price update (tap refresh in Collection), your most valuable card and recent scans.
 
-There's no server, no account and no API key. It's a plain static website.
+The app is a plain static website with no account. A few optional extras run as small Cloudflare Pages Functions (in `functions/`, free tier):
+
+- **Card and set pages for search engines:** `/cards/<id>` (e.g. /cards/base1-4), `/sets`, `/sets/<id>`, plus `/sitemap.xml`. Each has the price, buy links and a button that opens the card in the app.
+- **Live eBay listings** on a card's price page (“On eBay now: 12 listings from $4.25”). Needs an eBay developer keyset: add `EBAY_CLIENT_ID` and `EBAY_CLIENT_SECRET` in Cloudflare Pages → Settings → Variables and Secrets.
+- **Price-drop alerts** for the wish list. Needs `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` and `ALERTS_RUN_TOKEN` in Cloudflare, a KV namespace bound as `ALERTS`, and the same `ALERTS_RUN_TOKEN` as a GitHub repository secret (the daily `price-alerts.yml` job uses it). On iPhone, alerts need Cardside added to the Home Screen.
+
+Until their settings are added, the eBay and alert extras stay hidden. No keys are kept in this repository.
 
 ## Put it online
 

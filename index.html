@@ -90,7 +90,7 @@
     <div class="hscroll" id="hRecent"></div>
   </section>
 
-  <p class="foot dim small">Prices from TCGdex (TCGplayer and Cardmarket), updated daily. Prices are estimates; check recent sales before buying or selling. Free, with no subscriptions: Cardside is paid for by small commissions on the shop links. As an Amazon Associate I earn from qualifying purchases. Not affiliated with Nintendo, The Pokémon Company or any marketplace.</p>
+  <p class="foot dim small">Prices from TCGdex (TCGplayer and Cardmarket), updated daily. Prices are estimates; check recent sales before buying or selling. Free, with no subscriptions: Cardside is paid for by small commissions on the shop links. As an Amazon Associate I earn from qualifying purchases. Not affiliated with Nintendo, The Pokémon Company or any marketplace. <a href="/sets">All Pokémon sets &amp; prices</a></p>
 </main>
 
 <!-- ================= EXPLORE ================= -->
@@ -237,6 +237,10 @@
     <span class="iconspacer" aria-hidden="true"></span>
   </div>
   <p class="msg dim">Cards you’re after. Prices are checked each time you open this list, and drops since you added a card are shown in green.</p>
+  <div class="alertrow" id="alertRow" hidden>
+    <div><b>Price-drop alerts</b><span class="dim small" id="alertNote">Get a notification when a card on your wish list gets cheaper.</span></div>
+    <button type="button" id="alertBtn" class="btn ruby">Turn on</button>
+  </div>
   <p id="wantsMsg" class="msg"></p>
   <div id="wantList" class="wantlist"></div>
   <p id="wantsEmpty" class="emptynote muted" hidden>Nothing here yet. Tap the heart on a card’s price page, or on a missing card in Set progress.</p>
@@ -406,6 +410,7 @@
       <p class="small">Click the links below to find the best prices!</p>
       <p class="dim small" id="affNote" hidden>Cardside may earn a small commission if you buy through these links, at no extra cost to you. As an Amazon Associate I earn from qualifying purchases. <a href="privacy.html">Learn more</a></p>
       <div class="pills" id="rLinks"></div>
+      <div id="rEbay" class="ebaylive" hidden></div>
       <p class="small care" id="rCare" hidden>Keep it safe: <a id="rCareLink" target="_blank" rel="noopener sponsored"></a></p>
       <p class="dim small" id="rUpdated"></p>
     </section>

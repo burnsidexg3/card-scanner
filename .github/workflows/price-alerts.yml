@@ -1,0 +1,27 @@
+name: Price alerts
+
+# Once a day, asks cardside.app to check everyone's wish list (who turned alerts on) against today's prices and send a
+# notification where a card got cheaper. The site does the work in small batches; this keeps calling until it's done.
+# Needs the repository secret ALERTS_RUN_TOKEN (the same value as in the Cloudflare Pages settings); without it, it does nothing.
+on:
+  schedule:
+    - cron: '30 15 * * *'
+  workflow_dispatch:
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check wish lists and send alerts
+        env:
+          TOKEN: ${{ secrets.ALERTS_RUN_TOKEN }}
+        run: |
+          if [ -z "$TOKEN" ]; then echo "ALERTS_RUN_TOKEN isn't set, so price alerts are off."; exit 0; fi
+          cursor=""
+          for i in $(seq 1 500); do
+            out=$(curl -sS --fail-with-body -X POST "https://cardside.app/api/alerts/run?cursor=$cursor" -H "Authorization: Bearer $TOKEN")
+            echo "$out"
+            cursor=$(echo "$out" | jq -r '.next // empty | @uri')
+            [ -z "$cursor" ] && break
+          done
