@@ -3,7 +3,7 @@
    Price source: TCGdex (free, no key), with pokemontcg.io as an extra until it shuts down. Everything runs in the browser. */
 
 // The app's version, shown at the bottom of Settings. Keep it equal to VERSION in sw.js (a test checks).
-const APP_VERSION = 'v41';
+const APP_VERSION = 'v42';
 const PTCG = 'https://api.pokemontcg.io/v2';
 const TCGDEX = 'https://api.tcgdex.net/v2/en';
 const PTCG_END = Date.UTC(2027, 2, 1);   // pokemontcg.io stops answering then (it moved to the paid Scrydex)
@@ -265,6 +265,13 @@ function ownedBySet(col, setNames) {
   return out;
 }
 // Is this card of the set (TCGdex brief: { id, localId, name }) in the collection?
+// Order cards by their number: plain numbers first (1, 2 … 10, 11), then each lettered group (H1 … H32, SV001 …, TG01 …) in order.
+function byCardNumber(a, b) {
+  const p = x => { const m = /^([A-Za-z]*)\s*-?\s*(\d*)(.*)$/.exec(String(x || '').trim()) || ['', '', '', String(x)]; return [m[1].toUpperCase(), m[2] === '' ? Infinity : +m[2], m[3]]; };
+  const [pa, na, ra] = p(a), [pb, nb, rb] = p(b);
+  if (pa !== pb) return pa === '' ? -1 : pb === '' ? 1 : pa.localeCompare(pb);
+  return na - nb || String(ra).localeCompare(String(rb));
+}
 const ownsCard = (o, card) => !!o && (o.ids.has(card.id) || o.keys.has(artKey(card.name, card.localId)));
 
 // eBay search for this card: active listings, or (sold = true) what it actually sold for.
@@ -712,7 +719,7 @@ function warpQuad(p, w, h, q, dw, dh) {
 }
 
 if (typeof module !== 'undefined') {
-  module.exports = { APP_VERSION, amazonUrl, careQuery, tcgdexSetId, ownedBySet, ownsCard, ebayUrl, priceCheck, printingHelp, scoreArt, artConfirm, artKey, artPlaces, ART_CONFIRM_N, findQuad, warpQuad, fitLine, ART_W, ART_H, ART_DIM, describeCard, artIndex, matchArt, editDistance, nameScore, rankByName, imageAlternates, preferredImage, splitQuery,  topPrice, topCards, cleanDigits, parseNumber, numberVariants, bareNumber, nameWords, variantName, fromTcgdex, fromPtcg,
+  module.exports = { APP_VERSION, byCardNumber, amazonUrl, careQuery, tcgdexSetId, ownedBySet, ownsCard, ebayUrl, priceCheck, printingHelp, scoreArt, artConfirm, artKey, artPlaces, ART_CONFIRM_N, findQuad, warpQuad, fitLine, ART_W, ART_H, ART_DIM, describeCard, artIndex, matchArt, editDistance, nameScore, rankByName, imageAlternates, preferredImage, splitQuery,  topPrice, topCards, cleanDigits, parseNumber, numberVariants, bareNumber, nameWords, variantName, fromTcgdex, fromPtcg,
     mergeCards, priceDate, matchNumber, matchName, ptcgQuery, cardKey, regionFromLangs, cmList, AFFILIATE, affiliateOn, affiliateUrl, tcgplayerUrl, condValue, unitValue, qtyOf, condOf, toCsv,
     parseSetCodes, narrowBySet, adaptiveBinarize, sharpness, tallyVote, parseSlabLabel, narrowBySetName };
 }
@@ -732,7 +739,7 @@ if (typeof document !== 'undefined') {
     clearTimeout(toast.t); toast.t = setTimeout(() => { el.hidden = true; }, ms);
   }
   const TABS = ['home', 'explore', 'collection', 'settings'];
-  const SUBPAGES = { recents: 'home', top10: 'explore', sets: 'collection', setview: 'collection', wants: 'collection', binder: 'collection' };   // pages opened from a tab; the tab bar stays and highlights their parent
+  const SUBPAGES = { recents: 'home', top10: 'explore', sets: 'collection', setview: 'collection', wants: 'collection', binder: 'collection', allsets: 'explore' };   // pages opened from a tab; the tab bar stays and highlights their parent
   let lastTab = 'home';
   function show(view) {
     for (const v of [...TABS, ...Object.keys(SUBPAGES), 'camera', 'result']) $('#' + v).hidden = v !== view;
@@ -750,6 +757,7 @@ if (typeof document !== 'undefined') {
       if (view === 'sets') renderSets();
       if (view === 'binder') renderBinder();
       if (view === 'setview') renderSetView();
+      if (view === 'allsets') renderAllSets();
       if (view === 'wants') { renderWants(); refreshWants(); }
     }
     window.scrollTo(0, 0);
@@ -2141,7 +2149,11 @@ if (typeof document !== 'undefined') {
 
   // One set: every card in it, owned ones marked, missing ones with a heart to add them to the wish list.
   let sv = null, svFilter = 'all';
-  async function openSetView(id) {
+  // from: the page it was opened from ('sets' in Collection, 'allsets' in Explore); Back returns there.
+  let svFrom = 'sets';
+  async function openSetView(id, from = 'sets') {
+    svFrom = from; SUBPAGES.setview = from === 'allsets' ? 'explore' : 'collection';
+    $('#svGrid').classList.toggle('browse', from === 'allsets');   // browsing from Explore: every card in full colour, owned ones still ticked
     sv = { id, cards: null, name: '' }; svFilter = 'all';
     show('setview');
     $('#svName').textContent = 'Loading…'; $('#svGrid').innerHTML = ''; $('#svOwned').textContent = ''; $('#svBar').style.width = '0';
@@ -2160,7 +2172,7 @@ if (typeof document !== 'undefined') {
     if (!sv || !sv.cards) return;
     const names = new Map([[sv.id, sv.name]]);
     const o = ownedBySet(col, names).get(sv.id);
-    const cards = sv.cards.map(c => ({ ...c, own: ownsCard(o, c) }));
+    const cards = sv.cards.map(c => ({ ...c, own: ownsCard(o, c) })).sort((a, b) => byCardNumber(a.localId, b.localId));
     const have = cards.filter(c => c.own).length;
     $('#svName').textContent = sv.name;
     $('#svOwned').textContent = `You own ${have} of ${cards.length}`;
@@ -2187,7 +2199,31 @@ if (typeof document !== 'undefined') {
   $('#anySet').addEventListener('change', () => { const v = $('#anySet').value; $('#anySet').value = ''; if (v) openSetView(v); });
   $('#openSets').addEventListener('click', () => show('sets'));
   $('#setsBack').addEventListener('click', () => show('collection'));
-  $('#setviewBack').addEventListener('click', () => show('sets'));
+  $('#setviewBack').addEventListener('click', () => show(svFrom));
+  /* ---------- All Sets (Explore): every set, newest first, grouped by series; tap one to see its cards in number order ---------- */
+  let asSets = null;
+  async function renderAllSets() {
+    if (!asSets) {
+      $('#asMsg').innerHTML = spinner('Loading sets…');
+      try { asSets = (await allSets()).slice().sort((a, b) => String(b.releaseDate || '').localeCompare(String(a.releaseDate || ''))); $('#asMsg').textContent = ''; }
+      catch (e) { $('#asMsg').textContent = 'Couldn’t load the sets. Check your connection and try again.'; return; }
+    }
+    const q = normSetName($('#asFilter').value);
+    const list = asSets.filter(st => !q || normSetName(st.name).includes(q) || normSetName(st.series).includes(q));
+    const groups = new Map();
+    for (const st of list) { const k = st.series || 'Other'; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(st); }
+    const chev = '<svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>';
+    $('#asList').innerHTML = [...groups].map(([g, sts]) => `<h2 class="asgroup">${esc(g)}</h2>` + sts.map(st => `<button type="button" class="asrow" data-set="${esc(st.id)}">
+      <span class="sym">${st.symbol ? `<img src="${esc(st.symbol)}" alt="" loading="lazy" onerror="this.remove()">` : ''}</span>
+      <span class="an">${esc(st.name)}<small>${esc([st.releaseDate && String(st.releaseDate).slice(0, 4), st.total && st.total + ' cards'].filter(Boolean).join(' · '))}</small></span>${chev}</button>`).join('')).join('')
+      || '<p class="msg">No set matches that.</p>';
+  }
+  $('#exAllSets').addEventListener('click', () => show('allsets'));
+  $('#allsetsBack').addEventListener('click', () => show('explore'));
+  $('#asFilter').addEventListener('input', renderAllSets);
+  $('#asList').addEventListener('click', e => { const b = e.target.closest('[data-set]'); if (b) openSetView(b.dataset.set, 'allsets'); });
+
+
 
   /* ---------- Binder mode: keep the camera open, add each card read to a stack, add the stack to the collection at the end ---------- */
   const BINDER_KEY = 'card-scanner-binder';

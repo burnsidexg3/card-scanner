@@ -465,3 +465,8 @@ test('Amazon links carry the store ID', () => {
   assert.equal(A.careQuery(3), 'penny sleeves and toploaders');
   assert.equal(A.careQuery(null), 'penny sleeves and toploaders');
 });
+
+test('byCardNumber orders cards by their number', () => {
+  const ids = ['TG02', '010', '2', 'SV001', '001', 'H1', '100', 'TG10', 'TG01', '09a', '9', 'H10', 'H2'];
+  assert.deepEqual(ids.slice().sort(A.byCardNumber), ['001', '2', '9', '09a', '010', '100', 'H1', 'H2', 'H10', 'SV001', 'TG01', 'TG02', 'TG10']);
+});

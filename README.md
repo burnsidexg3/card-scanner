@@ -12,6 +12,7 @@ Scan a Pokémon card with your phone's camera and see its current market price.
 - Cards with several printings (for example holo and reverse holo) ask “Which one is yours?” and show each printing's own price, with tips for telling them apart.
 - When a listed price may not match real sales (no market price yet, an old price, or listings far from the market price on cards worth $5+), a “Check sold prices on eBay” link appears.
 - **Set progress:** see how much of each set you own (“You own 34 of 198”), every card in a set with the missing ones marked, and add missing cards to your wish list.
+- **All Sets** (Explore): every set grouped by series, newest first, with a search box; open one to see all its cards in number order, with the ones you own ticked.
 - **Wish list:** cards you're after, with buy links and how much each price has changed since you added it. Home tells you when one got cheaper.
 - **Scan a stack (binder mode):** keep the camera open and scan card after card; each one is added to a running list with a total, then add them all to your collection at once.
 - Scan tips while you scan: glare, low light, and a busy background.
