@@ -1,115 +1,101 @@
 'use strict';
 /* Builds the "top cards in a set" snapshot that the app loads instantly:
-     data/sets.json          list of sets
+     data/sets.json          list of sets (only those with prices)
      data/top/<setId>.json   the most valuable cards in that set, for US (TCGplayer) and EU (Cardmarket)
-   Source: pokemontcg.io (free). It is slow and fails at random, so every call retries.
-   Run:  node scripts/build-top.js            (all sets)
-         node scripts/build-top.js sv3pt5 base1   (only these sets) */
+   Source: TCGdex (free, prices updated daily). pokemontcg.io used to be the source, but its prices went stale
+   and it shuts down on 1 March 2027.
+   Run:  node scripts/build-top.js              (all sets)
+         node scripts/build-top.js sv01 base1    (only these sets) */
 const fs = require('fs'), path = require('path');
 const A = require('../app.js');
-const PTCG = 'https://api.pokemontcg.io/v2';
+const { ptcgIdsFor, normName } = require('./set-ids.js');
+const TCGDEX = 'https://api.tcgdex.net/v2/en';
 const OUT = path.join(__dirname, '..', 'data');
 const KEEP = 12;   // cards kept per region
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-async function get(url, tries = 6) {
+async function get(url, tries = 5) {
   let err;
   for (let i = 0; i < tries; i++) {
     try {
-      const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 60000);
+      const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 30000);
       const r = await fetch(url, { signal: ctl.signal }).finally(() => clearTimeout(t));
       if (r.ok) return r.json();
       err = new Error('HTTP ' + r.status);
+      if (r.status === 404) break;
     } catch (e) { err = e; }
-    await sleep(2000 * (i + 1));
+    await sleep(1500 * (i + 1));
   }
   throw err;
 }
-
-async function setCards(id) {
-  const out = [];
-  for (let page = 1; page <= 4; page++) {
-    const q = encodeURIComponent('set.id:' + id);
-    const r = await get(`${PTCG}/cards?q=${q}&page=${page}&pageSize=250&select=id,name,number,rarity,artist,set,images,tcgplayer,cardmarket`);
-    const d = (r && r.data) || [];
-    out.push(...d.map(A.fromPtcg));
-    if (d.length < 250) break;
-  }
-  return out;
-}
-
-// pokemontcg.io is slow to publish prices for brand-new sets; TCGdex usually has them. For a set with no prices there,
-// find the matching TCGdex set and read each card (a few hundred small requests, fine for a daily build).
-const TCGDEX = 'https://api.tcgdex.net/v2/en';
-const ALIAS = { me55: '30th', me55c: '30th-c' };
-const norm = t => String(t || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-let tsetsP = null;
-async function tcgdexSetFor(st) {
-  tsetsP = tsetsP || get(`${TCGDEX}/sets`);
-  const list = await tsetsP;
-  const idGuess = (/^me(\d)(pt5)?$/.exec(st.id) || []).slice(1);
-  const guess = idGuess[0] ? `me0${idGuess[0]}${idGuess[1] ? '.5' : ''}` : '';
-  return list.find(t => t.id === ALIAS[st.id]) || list.find(t => t.id === guess) || list.find(t => norm(t.name) === norm(st.name)) || null;
-}
-async function tcgdexCards(st) {
-  const t = await tcgdexSetFor(st);
-  if (!t) return [];
-  const set = await get(`${TCGDEX}/sets/${encodeURIComponent(t.id)}`);
-  const ids = (set.cards || []).map(c => c.id), out = [];
+// Run jobs a few at a time.
+async function pool(items, n, fn) {
   let i = 0;
-  await Promise.all(Array.from({ length: 8 }, async () => {
-    while (i < ids.length) {
-      const id = ids[i++];
-      try { const c = await get(`${TCGDEX}/cards/${encodeURIComponent(id)}`, 4); if (c) out.push(A.fromTcgdex(c, 'en')); } catch (e) {}
-    }
-  }));
-  return out;
+  await Promise.all(Array.from({ length: n }, async () => { while (i < items.length) { const k = i++; await fn(items[k], k); } }));
+}
+
+// A card with no TCGdex picture borrows one from the artwork index (pictures hosted by Scrydex, ids from pokemontcg.io):
+// among the index cards with the same name and number, the one from the same set (see set-ids.js), or the only one there is.
+// Some sets are numbered differently by the two sources (Classic Collection: CC002 vs 4), so within the same set a card whose
+// name is unique there is matched by name alone.
+let artByKey = null, bySetName = null;
+function borrowImage(c, set) {
+  if (!artByKey) {
+    artByKey = new Map(); bySetName = new Map();
+    try {
+      for (const [id, name, number, setId] of JSON.parse(fs.readFileSync(path.join(OUT, 'art', 'meta.json'), 'utf8')).cards) {
+        if (id.startsWith('tcgdex:')) continue;   // added from TCGdex: no Scrydex picture
+        const k = A.artKey(name, number), x = { id, setId };
+        if (!artByKey.has(k)) artByKey.set(k, []);
+        artByKey.get(k).push(x);
+        const n = setId + '|' + normName(name);
+        bySetName.set(n, bySetName.has(n) ? null : x);
+      }
+    } catch (e) {}
+  }
+  const ids = ptcgIdsFor(set);
+  const list = artByKey.get(A.artKey(c.name, c.number)) || [];
+  const hit = list.find(x => ids.includes(x.setId)) || ids.map(s => bySetName.get(s + '|' + normName(c.name))).find(Boolean) || (list.length === 1 ? list[0] : null);
+  if (hit) { c.image = `https://images.scrydex.com/pokemon/${hit.id}/large`; c.thumb = `https://images.scrydex.com/pokemon/${hit.id}/small`; }
 }
 
 (async () => {
   fs.mkdirSync(path.join(OUT, 'top'), { recursive: true });
-  const r = await get(`${PTCG}/sets?orderBy=-releaseDate&pageSize=250&select=id,name,series,releaseDate,printedTotal,total,images`);
-  let sets = r.data.map(s => ({ id: s.id, name: s.name, series: s.series || 'Other', releaseDate: s.releaseDate || '', total: s.printedTotal || s.total || 0, symbol: (s.images && s.images.symbol) || '' }));
   const only = process.argv.slice(2);
-  const todo = only.length ? sets.filter(s => only.includes(s.id)) : sets;
-  const failed = [];
-  let next = 0, done = 0;
-  async function worker() {
-    while (next < todo.length) {
-      const st = todo[next++];
-      try {
-        let cards = await setCards(st.id);
-        const ptcgAll = cards;
-        if (!A.topCards(cards, 'us', 1).length && !A.topCards(cards, 'eu', 1).length) {
-          const alt = await tcgdexCards(st).catch(() => []);
-          if (A.topCards(alt, 'us', 1).length || A.topCards(alt, 'eu', 1).length) { cards = alt; console.log('  prices for', st.id, 'came from TCGdex'); }
-        }
-        const us = A.topCards(cards, 'us', KEEP), eu = A.topCards(cards, 'eu', KEEP);
-        // Borrow art by card name from pokemontcg.io's list for the same set. Numbers can't be used: the two sources number some sets differently.
-        if (cards !== ptcgAll) {
-          const pool = new Map();
-          for (const p of ptcgAll) { const k = norm(p.name); if (p.image || p.thumb) { if (!pool.has(k)) pool.set(k, []); pool.get(k).push(p); } }
-          const used = new Set();
-          for (const x of [...us, ...eu]) {
-            const c = x.card;
-            if (c.image || c.thumb) continue;
-            const list = pool.get(norm(c.name)) || [];
-            const p = list.find(q => !used.has(q) || list.length === 1);
-            if (p) { c.image = p.image; c.thumb = p.thumb; used.add(p); }
-          }
-        }
-        const keep = [], idx = new Map();
-        const add = x => { if (!idx.has(x.card.refs[0].id)) { idx.set(x.card.refs[0].id, keep.length); keep.push(x.card); } return idx.get(x.card.refs[0].id); };
-        const file = { id: st.id, name: st.name, updated: new Date().toISOString(), count: cards.length, us: us.map(add), eu: eu.map(add), cards: keep };
-        fs.writeFileSync(path.join(OUT, 'top', st.id + '.json'), JSON.stringify(file));
-      } catch (e) { failed.push(st.id); console.log('FAILED', st.id, e.message); }
-      console.log(`${++done}/${todo.length} ${st.id}`);
-    }
+  const list = (await get(`${TCGDEX}/sets`)).filter(s => !only.length || only.includes(s.id));
+  let old = []; try { old = JSON.parse(fs.readFileSync(path.join(OUT, 'sets.json'), 'utf8')).sets; } catch (e) {}
+  const sets = [], failed = [];
+  let done = 0;
+  await pool(list, 3, async s => {
+    try {
+      const d = await get(`${TCGDEX}/sets/${encodeURIComponent(s.id)}`);
+      const ids = (d.cards || []).map(c => c.id), cards = [];
+      await pool(ids, 6, async id => { try { const c = await get(`${TCGDEX}/cards/${encodeURIComponent(id)}`, 4); if (c) cards.push(A.fromTcgdex(c, 'en')); } catch (e) {} });
+      if (ids.length && cards.length < ids.length * 0.9) throw new Error(`only ${cards.length}/${ids.length} cards loaded`);
+      const order = new Map(ids.map((id, k) => [id, k]));
+      cards.sort((a, b) => order.get(a.refs[0].id) - order.get(b.refs[0].id));   // ties in price keep set order, so runs are repeatable
+      const us = A.topCards(cards, 'us', KEEP), eu = A.topCards(cards, 'eu', KEEP);
+      const keep = [], idx = new Map();
+      const add = x => { if (!idx.has(x.card.refs[0].id)) { idx.set(x.card.refs[0].id, keep.length); keep.push(x.card); } return idx.get(x.card.refs[0].id); };
+      const file = { id: s.id, name: d.name, updated: new Date().toISOString(), count: cards.length, us: us.map(add), eu: eu.map(add), cards: keep };
+      for (const c of keep) if (!c.image) borrowImage(c, d);
+      fs.writeFileSync(path.join(OUT, 'top', s.id + '.json'), JSON.stringify(file));
+      if (keep.length) sets.push({ id: s.id, name: d.name, series: (d.serie && d.serie.name) || 'Other', releaseDate: d.releaseDate || '',
+        total: (d.cardCount && (d.cardCount.official || d.cardCount.total)) || 0, symbol: d.symbol ? d.symbol + '.png' : '' });
+    } catch (e) { failed.push(s.id); console.log('FAILED', s.id, e.message); }
+    if (++done % 20 === 0) console.log(`${done}/${list.length} sets`);
+  });
+
+  if (only.length) {   // a partial run only updates those sets' entries in the existing list
+    sets.push(...old.filter(s => !only.includes(s.id) || failed.includes(s.id)));
+  } else {
+    if (failed.length > list.length / 4) { console.error(`Too many sets failed (${failed.length}); keeping the previous data.`); process.exit(1); }
+    sets.push(...old.filter(s => failed.includes(s.id)));   // a set that failed today keeps yesterday's entry and file
+    // Files for sets no longer listed (including the old pokemontcg.io ids) are removed.
+    const listed = new Set(sets.map(s => s.id));
+    for (const f of fs.readdirSync(path.join(OUT, 'top'))) if (f.endsWith('.json') && !listed.has(f.slice(0, -5))) fs.unlinkSync(path.join(OUT, 'top', f));
   }
-  await Promise.all([worker(), worker(), worker()]);
-  // Only list sets that have priced cards, so the drop-down never offers an empty one (brand-new sets have no prices yet).
-  sets = sets.filter(s => { try { return JSON.parse(fs.readFileSync(path.join(OUT, 'top', s.id + '.json'), 'utf8')).cards.length > 0; } catch (e) { return false; } });
+  sets.sort((a, b) => (b.releaseDate || '').localeCompare(a.releaseDate || '') || a.name.localeCompare(b.name));
   fs.writeFileSync(path.join(OUT, 'sets.json'), JSON.stringify({ updated: new Date().toISOString(), sets }));
   console.log(`Done. ${sets.length} sets listed.${failed.length ? ' Failed: ' + failed.join(', ') : ''}`);
-  if (failed.length && !only.length && failed.length > todo.length / 4) process.exit(1);
 })().catch(e => { console.error(e); process.exit(1); });

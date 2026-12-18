@@ -1,9 +1,10 @@
 'use strict';
 /* Cardside (Value Finding Card Scanner) — live camera + on-device text reading + free price data.
-   Price sources: pokemontcg.io and TCGdex (both free, no key). Everything runs in the browser. */
+   Price source: TCGdex (free, no key), with pokemontcg.io as an extra until it shuts down. Everything runs in the browser. */
 
 const PTCG = 'https://api.pokemontcg.io/v2';
 const TCGDEX = 'https://api.tcgdex.net/v2/en';
+const PTCG_END = Date.UTC(2027, 2, 1);   // pokemontcg.io stops answering then (it moved to the paid Scrydex)
 // Other card languages TCGdex has (used when an English card isn't found, or when you pick a language).
 const LANGS = ['ja', 'fr', 'de', 'es', 'it', 'pt-br', 'ko', 'zh-tw'];
 const LANG_NAMES = { en: 'English', ja: 'Japanese', fr: 'French', de: 'German', es: 'Spanish', it: 'Italian', 'pt-br': 'Portuguese', ko: 'Korean', 'zh-tw': 'Chinese' };
@@ -283,18 +284,25 @@ function narrowBySet(cards, codes) {
 }
 
 const cmCount = c => (c.cmv && c.cmv.length) || (c.cm ? 1 : 0);
-// Combine cards from both sources; the same printing keeps whichever source has prices.
+// A price's "updated" stamp as a number for comparing ('2026/10/15' or an ISO time; 0 when missing).
+function priceDate(s) {
+  const m = /^(\d{4})[/-](\d{2})[/-](\d{2})/.exec(String(s || ''));
+  return m ? Date.UTC(+m[1], +m[2] - 1, +m[3]) : 0;
+}
+// Combine cards from both sources; the same printing keeps whichever source has prices (the fresher ones when both do:
+// pokemontcg.io's have gone weeks without updating).
 function mergeCards(list) {
   const out = new Map();
   for (const c of list.filter(Boolean)) {
     const k = cardKey(c), a = out.get(k);
     if (!a) { out.set(k, { ...c, refs: [...c.refs] }); continue; }
     a.refs.push(...c.refs);
-    if (!hasTcg(a) && hasTcg(c)) a.tcg = c.tcg;
+    if (hasTcg(c) && (!hasTcg(a) || priceDate(c.tcg.updated) > priceDate(a.tcg.updated)))
+      a.tcg = { ...c.tcg, url: c.tcg.url || (a.tcg && a.tcg.url) || '', pid: c.tcg.pid || (a.tcg && a.tcg.pid) || '' };
     else if (a.tcg && c.tcg && !a.tcg.url && c.tcg.url) a.tcg = { ...a.tcg, url: c.tcg.url };
     if (a.tcg && c.tcg && !a.tcg.pid && c.tcg.pid) a.tcg = { ...a.tcg, pid: c.tcg.pid };
-    // Prefer the source that lists more Cardmarket printings (TCGdex), but keep a link if the other source had one.
-    if (hasCm(c) && (!hasCm(a) || cmCount(c) > cmCount(a))) {
+    // Prefer the source that lists more Cardmarket printings (TCGdex), then the fresher one, but keep a link if the other source had one.
+    if (hasCm(c) && (!hasCm(a) || cmCount(c) > cmCount(a) || cmCount(c) === cmCount(a) && priceDate(c.cm.updated) > priceDate(a.cm.updated))) {
       const url = (hasCm(a) && a.cm.url) || c.cm.url || '';
       a.cm = { ...c.cm, url }; a.cmv = (c.cmv || []).map(x => ({ ...x, url: x.url || url }));
     }
@@ -541,12 +549,15 @@ function scoreArt(idx, descs, i) {
   return best;
 }
 
-// Where a card sits in the artwork index: by its pokemontcg.io id, or (a TCGdex-only card, e.g. when pokemontcg.io is down)
-// by name + number, which finds the same card and any reprints of it. `byKey` maps artKey(name, number) to index places.
+// Where a card sits in the artwork index: by its pokemontcg.io id or its English TCGdex id (byId keys "tcgdex:<id>"), or failing
+// both by name + number, which finds the same card and any reprints of it. `byKey` maps artKey(name, number) to index places.
 const artKey = (name, number) => `${String(name || '').toLowerCase().replace(/[^a-z0-9]/g, '')}|${bareNumber(String(number || '').toUpperCase())}`;
 function artPlaces(c, byId, byKey) {
   const out = [];
-  for (const ref of (c && c.refs) || []) if (ref.src === 'ptcg' && byId.has(ref.id)) out.push(byId.get(ref.id));
+  for (const ref of (c && c.refs) || []) {
+    const k = ref.src === 'ptcg' ? ref.id : ref.src === 'tcgdex' && (!ref.lang || ref.lang === 'en') ? 'tcgdex:' + ref.id : null;
+    if (k && byId.has(k) && !out.includes(byId.get(k))) out.push(byId.get(k));
+  }
   if (!out.length && byKey && c && (!c.lang || c.lang === 'en')) out.push(...(byKey.get(artKey(c.name, c.number)) || []));
   return out;
 }
@@ -629,7 +640,7 @@ function warpQuad(p, w, h, q, dw, dh) {
 
 if (typeof module !== 'undefined') {
   module.exports = { scoreArt, artConfirm, artKey, artPlaces, ART_CONFIRM_N, findQuad, warpQuad, fitLine, ART_W, ART_H, ART_DIM, describeCard, artIndex, matchArt, editDistance, nameScore, rankByName, imageAlternates, preferredImage, splitQuery,  topPrice, topCards, cleanDigits, parseNumber, numberVariants, bareNumber, nameWords, variantName, fromTcgdex, fromPtcg,
-    mergeCards, matchNumber, matchName, ptcgQuery, cardKey, regionFromLangs, cmList, AFFILIATE, affiliateOn, affiliateUrl, tcgplayerUrl, condValue, unitValue, qtyOf, condOf, toCsv,
+    mergeCards, priceDate, matchNumber, matchName, ptcgQuery, cardKey, regionFromLangs, cmList, AFFILIATE, affiliateOn, affiliateUrl, tcgplayerUrl, condValue, unitValue, qtyOf, condOf, toCsv,
     parseSetCodes, narrowBySet, adaptiveBinarize, sharpness, tallyVote, parseSlabLabel, narrowBySetName };
 }
 
@@ -687,6 +698,16 @@ if (typeof document !== 'undefined') {
   const sourceErrors = { ptcg: null, tcgdex: null };
   function noteErr(src, e) { sourceErrors[src] = (e && e.name === 'AbortError') ? 'timed out' : ((e && e.message) || 'failed'); console.warn(src, e); }
 
+  // pokemontcg.io is being retired (keys stop working on 1 March 2027) and fails often until then. TCGdex is the main source;
+  // pokemontcg.io only adds to it. After two failures in a row it's left alone for ten minutes, and after the cut-off for good.
+  let ptcgFails = 0, ptcgRestAt = 0;
+  const ptcgOn = () => Date.now() < PTCG_END && Date.now() >= ptcgRestAt;
+  function ptcgGet(url, ms) {
+    if (!ptcgOn()) return Promise.reject(new Error('pokemontcg.io is off'));
+    return getJSON(url, ms).then(r => { ptcgFails = 0; return r; },
+      e => { if (++ptcgFails >= 2) { ptcgFails = 0; ptcgRestAt = Date.now() + 10 * 60e3; } throw e; });
+  }
+
   // TCGdex set sizes per language, cached for a day.
   const setsPs = {};
   function tcgdexSets(lang = 'en') {
@@ -706,45 +727,30 @@ if (typeof document !== 'undefined') {
   async function ptcgSearch(ni, words) {
     const q = ptcgQuery(ni, words);
     const url = `${PTCG}/cards?q=${encodeURIComponent(q)}&pageSize=30&orderBy=-set.releaseDate`;
-    const r = await getJSON(url, 15000);
+    const r = await ptcgGet(url, 15000);
     sourceErrors.ptcg = null;
     return ((r && r.data) || []).map(fromPtcg);
   }
 
-  // Sets matching a name, newest first. The full set list is small, so it's fetched once, kept for a day and filtered here
-  // (pokemontcg.io's server-side name search is unreliable).
-  // pokemontcg.io fails at random with 500/502, so these calls try a few times.
-  async function getRetry(url, ms) {
-    let err;
-    for (let i = 0; i < 4; i++) {
-      try { return await getJSON(url, ms); } catch (e) { err = e; await new Promise(r => setTimeout(r, 1200 * (i + 1))); }
-    }
-    throw err;
-  }
+  // The set list for the "top cards" drop-down: our daily snapshot, or TCGdex's own list if the snapshot can't be read.
   let allSetsP = null;
   function allSets() {
     if (!allSetsP) {
       allSetsP = (async () => {
         try { const snap = await getJSON('data/sets.json', 8000); if (snap && snap.sets && snap.sets.length) return snap.sets; } catch (e) {}
-        try { const c = JSON.parse(localStorage.getItem('ptcg-sets') || 'null'); if (c && Date.now() - c.t < 864e5 && c.v.length) return c.v; } catch (e) {}
-        const r = await getRetry(`${PTCG}/sets?orderBy=-releaseDate&pageSize=250&select=id,name,series,releaseDate,images`, 20000);
-        const v = (r && r.data) || [];
-        try { localStorage.setItem('ptcg-sets', JSON.stringify({ t: Date.now(), v })); } catch (e) {}
-        return v;
+        return [...await tcgdexSets()].map(([id, st]) => ({ id, name: st.name }));
       })().catch(e => { allSetsP = null; throw e; });
     }
     return allSetsP;
   }
-  // Every card in a set, with prices.
+  // Every card in a TCGdex set, with prices (one request per card, a few at a time).
   async function setCards(setId) {
-    const out = [];
-    for (let page = 1; page <= 3; page++) {
-      const q = encodeURIComponent('set.id:' + setId);
-      const r = await getRetry(`${PTCG}/cards?q=${q}&page=${page}&pageSize=250&select=id,name,number,rarity,artist,set,images,tcgplayer,cardmarket`, 30000);
-      const d = (r && r.data) || [];
-      out.push(...d.map(fromPtcg));
-      if (d.length < 250) break;
-    }
+    const set = await getJSON(`${TCGDEX}/sets/${encodeURIComponent(setId)}`, 15000);
+    const ids = ((set && set.cards) || []).map(c => c.id), out = [];
+    let i = 0;
+    await Promise.all(Array.from({ length: 8 }, async () => {
+      while (i < ids.length) { const c = await getJSON(`${TCGDEX}/cards/${encodeURIComponent(ids[i++])}`, 15000).catch(() => null); if (c) out.push(fromTcgdex(c)); }
+    }));
     return out;
   }
 
@@ -813,10 +819,15 @@ if (typeof document !== 'undefined') {
   }
 
   // Look a card up in both sources at once and merge. `lang`: leave empty for English first, then other languages if nothing matches.
+  // When TCGdex already has the card, pokemontcg.io gets only a moment longer, so a slow or dying pokemontcg.io never holds up a scan.
+  const settle = p => p.then(value => ({ status: 'fulfilled', value }), reason => ({ status: 'rejected', reason }));
+  const PTCG_GRACE = 700;
   async function lookup(ni, words, lang) {
     if (lang && lang !== 'en') return langSearch(ni, words, lang);
-    const [a, b] = await Promise.allSettled([ptcgSearch(ni, words), tcgdexSearch(ni, words)]);
-    if (a.status === 'rejected') noteErr('ptcg', a.reason);
+    const pP = settle(ptcgSearch(ni, words)), b = await settle(tcgdexSearch(ni, words));
+    const have = b.status === 'fulfilled' && ni && matchNumber(b.value.filter(c => !c.partial), ni).length > 0;
+    const a = have ? await Promise.race([pP, new Promise(r => setTimeout(() => r({ status: 'skipped' }), PTCG_GRACE))]) : await pP;
+    if (a.status === 'rejected' && ptcgOn()) noteErr('ptcg', a.reason);
     if (b.status === 'rejected') noteErr('tcgdex', b.reason);
     if (a.status === 'rejected' && b.status === 'rejected') throw new Error('offline');
     let cards = mergeCards([...(a.value || []), ...(b.value || [])].filter(c => !c.partial));
@@ -833,14 +844,21 @@ if (typeof document !== 'undefined') {
 
   // Refresh one saved/picked card from whichever sources it came from. `onUpdate` fires as soon as each source answers,
   // so one slow source (pokemontcg.io is often slow) doesn't hold up the prices from the other.
-  async function refreshCard(refs, onUpdate) {
-    const got = [];
-    await Promise.all(refs.map(async r => {
+  // A card known only by its pokemontcg.io id (saved before TCGdex was the main source) is also looked up on TCGdex by
+  // name and number (`card` gives them), so it keeps getting fresh prices after pokemontcg.io is gone.
+  async function refreshCard(refs, onUpdate, card) {
+    const got = [], jobs = refs.map(async r => {
       const c = await (r.src === 'ptcg'
-        ? getJSON(`${PTCG}/cards/${encodeURIComponent(r.id)}`, 8000).then(x => fromPtcg(x && x.data))
+        ? ptcgGet(`${PTCG}/cards/${encodeURIComponent(r.id)}`, 8000).then(x => fromPtcg(x && x.data))
         : getJSON(`${tcgBase(r.lang)}/cards/${encodeURIComponent(r.id)}`, 8000).then(x => fromTcgdex(x, r.lang || 'en'))).catch(() => null);
       if (c) { got.push(c); if (onUpdate) onUpdate(mergeCards(got)[0]); }
-    }));
+    });
+    if (card && card.name && card.number && (!card.lang || card.lang === 'en') && !refs.some(r => r.src === 'tcgdex')) jobs.push((async () => {
+      const found = await tcgdexSearch({ num: String(card.number), total: card.total ? String(card.total) : null }, [String(card.name).split(' ')[0]]).catch(() => []);
+      const same = found.filter(c => !c.partial && cardKey(c) === cardKey(card));
+      if (same.length === 1) { got.push(same[0]); if (onUpdate) onUpdate(mergeCards(got)[0]); }
+    })());
+    await Promise.all(jobs);
     return mergeCards(got)[0] || null;
   }
 
@@ -1350,7 +1368,7 @@ if (typeof document !== 'undefined') {
       const meta = await (await fetch('data/art/meta.json', { cache: 'no-cache' })).json();
       const bin = await (await fetch('data/art/index.bin?v=' + meta.v)).arrayBuffer();
       if (meta.dim === ART_DIM && bin.byteLength === meta.cards.length * ART_DIM) { art = { meta, idx: artIndex(new Int8Array(bin)), byId: new Map(), byKey: new Map() };
-        meta.cards.forEach((c, i) => { art.byId.set(c[0], i); const k = artKey(c[1], c[2]); if (!art.byKey.has(k)) art.byKey.set(k, []); art.byKey.get(k).push(i); });
+        meta.cards.forEach((c, i) => { art.byId.set(c[0], i); if (c[4]) art.byId.set('tcgdex:' + c[4], i); const k = artKey(c[1], c[2]); if (!art.byKey.has(k)) art.byKey.set(k, []); art.byKey.get(k).push(i); });
       }
     } catch (e) { /* offline or not built yet: text reading still works */ }
     artLoading = false;
@@ -1369,11 +1387,17 @@ if (typeof document !== 'undefined') {
   // Combine every clue from the snapshot: the artwork (top 40 look-alikes), the name read along the top, and the number if it
   // was read but matched nothing. A card that fits several clues beats one that only looks similar, so the list stays short and right.
   // Several cards share this number (different sets): put the one whose artwork looks most like the snapshot first, and drop the rest when it is clearly the one.
+  // How much the snapshot looks like this card's artwork (the best of its places in the index; null = not in the index).
+  function artScore(c, descs) {
+    let best = null;
+    for (const i of artPlaces(c, art.byId, art.byKey)) { const s = scoreArt(art.idx, descs, i); if (best === null || s > best) best = s; }
+    return best;
+  }
   function artSort(cards) {
     if (!art || !cards || cards.length < 2) return cards;
     const r = guideInVideo(); if (!r) return cards;
     const descs = describeFrame(r);
-    const sc = cards.map(c => { const ref = (c.refs || []).find(x => x.src === 'ptcg'), i = ref ? art.byId.get(ref.id) : undefined; return { c, s: i === undefined ? null : scoreArt(art.idx, descs, i) }; });
+    const sc = cards.map(c => ({ c, s: artScore(c, descs) }));
     if (sc.filter(x => x.s !== null).length < 2) return cards;
     sc.sort((a, b) => (b.s === null ? -0.1 : b.s) - (a.s === null ? -0.1 : a.s));
     if (rec) rec.art = sc.slice(0, 3).map(x => `${x.c.name} ${x.c.setName || ''} ${x.s === null ? '?' : x.s.toFixed(2)}`);
@@ -1402,12 +1426,18 @@ if (typeof document !== 'undefined') {
     let cards = [];
     for (const { e } of pool) {
       try {
-        const found = await lookup(null, nameWords(e[1]), scanLang());
+        // The index knows the card's TCGdex id: fetch exactly that card (one quick request, and no reprint mix-ups).
+        const lang = scanLang();
+        if (e[4] && (!lang || lang === 'en')) {
+          const c = await getJSON(`${TCGDEX}/cards/${encodeURIComponent(e[4])}`, 8000).then(x => x && fromTcgdex(x)).catch(() => null);
+          if (c) { cards.push(c); continue; }
+        }
+        const found = await lookup(null, nameWords(e[1]), lang);
         const exact = found.filter(c => c.refs.some(x => x.id === e[0]));
         cards.push(...(exact.length ? exact : rankByName(found, nameWords(e[1])).filter(c => bareNumber(c.number) === bareNumber(e[2])).slice(0, 1)));
       } catch (x) { return false; }
     }
-    cards = cards.filter((c, i) => cards.findIndex(d => d.refs[0].id === c.refs[0].id) === i);
+    cards = mergeCards(cards).filter((c, i, all) => all.findIndex(d => d.refs[0].id === c.refs[0].id) === i);
     if (!scanning || !cards.length) return false;
     await present(cards, words.length ? `“${words.join(' ')}” and the artwork` : 'the artwork', 'Matched by picture');
     return true;
@@ -1450,9 +1480,8 @@ if (typeof document !== 'undefined') {
       return false;
     }
     else if (art && cards.length === 1) {
-      const ref = (cards[0].refs || []).find(x => x.src === 'ptcg'), i = ref ? art.byId.get(ref.id) : undefined, gr = guideInVideo();
-      if (i !== undefined && gr) {
-        const sc = scoreArt(art.idx, describeFrame(gr), i);
+      const gr = guideInVideo(), sc = gr ? artScore(cards[0], describeFrame(gr)) : null;
+      if (sc !== null) {
         if (rec) rec.art = [`${cards[0].name} ${sc.toFixed(2)}`];
         if (sc < (force ? 0.25 : 0.2)) { camStatus('That number matched a card that looks different', 'Checking the picture instead…'); tried.delete(label); return false; }
       }
@@ -1585,7 +1614,7 @@ if (typeof document !== 'undefined') {
     };
     try {
       let full = base;
-      const fresh = await refreshCard(card.refs, early);
+      const fresh = await refreshCard(card.refs, early, card);
       if (tok !== showTok) return;
       if (fresh) full = mergeCards([fresh, ...(full ? [full] : [])])[0];
       // If neither source had prices for this printing, try the other source by number.
@@ -1914,7 +1943,8 @@ if (typeof document !== 'undefined') {
       $('#colMsg').textContent = `Updating ${++done} of ${col.length}…`;
       for (const r of x.refs || []) { cache.delete(`${PTCG}/cards/${encodeURIComponent(r.id)}`); cache.delete(`${tcgBase(r.lang)}/cards/${encodeURIComponent(r.id)}`); }
       try {
-        const c = await refreshCard(x.refs || []);
+        const c = await refreshCard(x.refs || [], null, x);
+        if (c) for (const r of c.refs) if (!(x.refs || []).some(q => q.src === r.src && q.id === r.id)) x.refs = [...(x.refs || []), { ...r }];   // remember the TCGdex id for next time
         if (!c) failed++;
         else {
           const p = priceFor(c, x.variant);

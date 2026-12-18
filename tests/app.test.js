@@ -368,3 +368,43 @@ test('artConfirm finds TCGdex-only cards by name and number', () => {
   assert.deepEqual(A.artConfirm([td('Wiglett', '196')], [{ i: 5 }], byId, byKey), []);   // misread 198 -> 196: the picture disagrees
   assert.equal(A.artConfirm([td('Youngster', '198', 'ja')], [{ i: 5 }], byId, byKey), null); // other languages aren't indexed
 });
+
+test('mergeCards keeps the fresher TCGplayer and Cardmarket prices', () => {
+  assert.equal(A.priceDate('2026/10/15'), Date.UTC(2026, 9, 15));
+  assert.equal(A.priceDate('2026-12-17T14:34:06.283Z'), Date.UTC(2026, 11, 17));
+  assert.equal(A.priceDate(''), 0);
+  const base = { name: 'Gardevoir ex', number: '245', total: 198, setName: 'Scarlet & Violet' };
+  const stale = { ...base, refs: [{ src: 'ptcg', id: 'sv1-245' }], setCode: 'SVI',
+    tcg: { updated: '2026/10/15', url: 'https://prices.pokemontcg.io/tcgplayer/sv1-245', variants: [{ key: 'holofoil', name: 'Holo', market: 67.89 }] },
+    cm: { updated: '2025/11/18', url: 'https://cm.example/x', trend: 60 } };
+  const fresh = { ...base, refs: [{ src: 'tcgdex', id: 'sv01-245' }],
+    tcg: { updated: '2026-12-17T14:34:06.283Z', url: '', pid: '486623', variants: [{ key: 'holofoil', name: 'Holo', market: 58.89, pid: '486623' }] },
+    cm: { updated: '2026-12-17T14:33:53.519Z', url: '', trend: 48.56 }, cmv: [{ key: 'cm', name: '', updated: '2026-12-17T14:33:53.519Z', url: '', trend: 48.56 }] };
+  for (const order of [[stale, fresh], [fresh, stale]]) {
+    const m = A.mergeCards(order)[0];
+    assert.equal(m.tcg.variants[0].market, 58.89);
+    assert.equal(m.tcg.pid, '486623');
+    assert.equal(m.tcg.url, 'https://prices.pokemontcg.io/tcgplayer/sv1-245');
+    assert.equal(m.cm.trend, 48.56);
+    assert.equal(m.setCode, 'SVI');
+    assert.equal(m.refs.length, 2);
+  }
+});
+
+test('artPlaces finds a TCGdex card by its id before falling back to name + number', () => {
+  const byId = new Map([['base1-58', 1], ['tcgdex:base1-58', 1], ['tcgdex:cel25c-58', 2]]);
+  const byKey = new Map([[A.artKey('Pikachu', '58'), [1, 2, 3]]]);
+  assert.deepEqual(A.artPlaces({ name: 'Pikachu', number: '58', refs: [{ src: 'tcgdex', id: 'base1-58' }] }, byId, byKey), [1]);
+  assert.deepEqual(A.artPlaces({ name: 'Pikachu', number: '58', refs: [{ src: 'ptcg', id: 'base1-58' }, { src: 'tcgdex', id: 'base1-58' }] }, byId, byKey), [1]);
+  assert.deepEqual(A.artPlaces({ name: 'Pikachu', number: '58', refs: [{ src: 'tcgdex', id: 'xx-58' }] }, byId, byKey), [1, 2, 3]);
+  assert.deepEqual(A.artPlaces({ name: 'Pikachu', number: '58', lang: 'fr', refs: [{ src: 'tcgdex', id: 'base1-58', lang: 'fr' }] }, byId, byKey), []);
+});
+
+test('set-ids maps TCGdex set ids to pokemontcg.io ids', () => {
+  const { ptcgIdsFor } = require('../scripts/set-ids.js');
+  assert.ok(ptcgIdsFor({ id: 'sv01', name: 'Scarlet & Violet' }).includes('sv1'));
+  assert.ok(ptcgIdsFor({ id: 'me02.5', name: 'x' }).includes('me2pt5'));
+  assert.ok(ptcgIdsFor({ id: 'sm7.5', name: 'x' }).includes('sm75'));
+  assert.ok(ptcgIdsFor({ id: '30th-c', name: 'x' }).includes('me55c'));
+  assert.ok(ptcgIdsFor({ id: 'cel25cc', name: 'Celebrations Classic Collection' }).includes('cel25c'));
+});
