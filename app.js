@@ -3,7 +3,7 @@
    Price source: TCGdex (free, no key), with pokemontcg.io as an extra until it shuts down. Everything runs in the browser. */
 
 // The app's version, shown at the bottom of Settings. Keep it equal to VERSION in sw.js (a test checks).
-const APP_VERSION = 'v46';
+const APP_VERSION = 'v47';
 const PTCG = 'https://api.pokemontcg.io/v2';
 const TCGDEX = 'https://api.tcgdex.net/v2/en';
 const PTCG_END = Date.UTC(2027, 2, 1);   // pokemontcg.io stops answering then (it moved to the paid Scrydex)
@@ -1227,7 +1227,7 @@ if (typeof document !== 'undefined') {
           // "blown out" too, and those read fine, so an early tip would be wrong.
           if (weak.length === 4) cardSeenAt = 0; else if (!cardSeenAt) cardSeenAt = Date.now();
           const light = binder.on && binder.needEmpty ? 'Added — take it away and put the next card in the box'
-            : keptCard ? 'Saved to recent scans — put the next card in the box'
+            : keptCard ? (binder.on ? 'Skipped — put the next card in the box' : 'Saved to recent scans — put the next card in the box')
             : lk.glare > 0.12 && cardSeenAt && Date.now() - Math.max(cardSeenAt, startedAt) > 3000 ? 'Glare on the card — tilt it a little'
             : lk.lum < 45 ? ($('#torch').hidden ? 'Too dark — find more light' : 'Too dark — tap the light button') : '';
           // A busy or card-coloured background can hide an edge or two: if the card is held still and sharp anyway, take the picture.
@@ -1702,10 +1702,13 @@ if (typeof document !== 'undefined') {
     const shown = cards.map(c => `${c.name} ${c.setName || ''} #${c.number || ''}`.trim()).slice(0, 6);
     if (rec) { rec.method = how; rec.shown = shown; }
     else { lastRec = { t: Date.now(), live: true, th: thumb($('#freeze'), 0, 0, $('#freeze').width || 1, $('#freeze').height || 1, 110), fl: '', method: 'live · ' + how, shown, ms: Date.now() - startedAt }; scanLog.unshift(lastRec); saveLog(); }
-    if (binder.on && cards.length === 1) { binderAdd(cards[0], how); return; }
-    if (keptCard && cards.length === 1 && sameRecent(keptCard, cards[0])) {   // "Scan another": the card just kept is still in the box
-      scanning = false; clearTimeout(loopTimer);
-      camStatus('Already scanned: ' + cards[0].name, 'Take it away and put the next card in the box', false);
+    const lastIn = binder.items[0];
+    if (binder.on && binder.needEmpty && cards.length === 1 && lastIn && sameRecent(lastIn.card, cards[0])) {   // stack: the card just added is still in the box
+      camStatus('Already added: ' + cards[0].name, 'Take it away and put the next card in the box', false);
+      setTimeout(resumeScan, 800); return;
+    }
+    if (keptCard && cards.length === 1 && sameRecent(keptCard, cards[0])) {   // the card just kept or skipped is still in the box
+      camStatus((binder.on ? 'Skipped: ' : 'Already scanned: ') + cards[0].name, 'Take it away and put the next card in the box', false);
       setTimeout(resumeScan, 800); return;
     }
     setGuide('found'); $('#camType').hidden = true; $('#camShot').hidden = true;
@@ -1716,7 +1719,11 @@ if (typeof document !== 'undefined') {
       showFound(cards[0], how);
     } else {
       camStatus('Which one is yours?', `${cards.length} cards match ${what}`, false);
-      renderPicker($('#camPicker'), cards, c => { mark('picked ' + c.name); if (binder.on) { binderAdd(c, how); return; } closeCamera(); showResult(c, undefined, true); });
+      renderPicker($('#camPicker'), cards, c => {
+        mark('picked ' + c.name);
+        if (binder.on) { if (inStack(c)) { $('#camPicker').innerHTML = ''; showFound(c, how); } else binderAdd(c, how); return; }   // a duplicate asks first
+        closeCamera(); showResult(c, undefined, true);
+      });
       const no = document.createElement('button');   // appended (not re-rendered) so the pictures above don't reload and flicker
       no.type = 'button'; no.id = 'camPickNo'; no.className = 'pickno'; no.textContent = 'None of these — keep scanning';
       $('#camPicker').appendChild(no);
@@ -1724,9 +1731,10 @@ if (typeof document !== 'undefined') {
   }
 
   // "Card found" sheet: what was matched and its headline price, before opening the full result.
-  let foundCard = null, keptCard = null;   // keptCard: kept with "Scan another" and maybe still in the box
+  let foundCard = null, foundHow = '', keptCard = null;   // keptCard: kept ("Scan another") or skipped (stack duplicate) and maybe still in the box
+  const inStack = c => binder.items.some(x => sameRecent(x.card, c));
   function showFound(card, how) {
-    foundCard = card;
+    foundCard = card; foundHow = how;
     const p = priceFor(card, null), total = card.total ? '/' + card.total : '';
     $('#fImg').src = card.thumb || card.image || cardPlaceholder(card.name); $('#fImg').alt = card.name || '';
     if (!card.thumb && !card.image) fillArt(card).then(ok => { if (ok && foundCard === card) $('#fImg').src = card.thumb; });
@@ -1735,6 +1743,12 @@ if (typeof document !== 'undefined') {
     $('#fHow').textContent = how;
     $('#fLabel').textContent = useCm(card) ? 'Cardmarket trend' : 'TCGplayer market';
     $('#fVal').textContent = p.price != null ? money(p.price, p.currency) : 'See prices';
+    // Stack mode: "Keep scanning" adds it to the stack; a card already in the stack asks before adding it again.
+    const dup = binder.on && inStack(card);
+    $('#matchPill').classList.toggle('stackmode', binder.on); $('#matchPill').classList.toggle('dup', dup);
+    if (dup) $('#fHow').textContent = 'Duplicate — already in your stack. Add it again?';
+    $('#fNot').textContent = dup ? 'No, skip it' : 'Not this card? Scan again';
+    $('#fNextText').textContent = dup ? 'Yes, add it' : binder.on ? 'Keep scanning' : 'Scan another';
     camMode(true);
     setTimeout(() => $('#fSee').focus({ preventScroll: true }), 50);
   }
@@ -2891,10 +2905,20 @@ if (typeof document !== 'undefined') {
   paintTheme();
 
   /* ---------- Wiring ---------- */
-  $('#fSee').addEventListener('click', () => { const c = foundCard; if (!c) return; mark('accepted'); closeCamera(); showResult(c, undefined, true); });
-  $('#fNot').addEventListener('click', () => { mark('wrong'); resumeScan(); });
-  // Keep the match (it goes to Recent scans) and go straight back to scanning.
+  function stackAccept() {
+    const c = foundCard, how = foundHow; if (!c) return;
+    mark('accepted · stack'); foundCard = null; camMode(false); $('#freeze').hidden = true; $('#camera').classList.remove('picking');
+    binderAdd(c, how);
+  }
+  $('#fSee').addEventListener('click', () => { const c = foundCard; if (!c) return; if (binder.on) { stackAccept(); return; } mark('accepted'); closeCamera(); showResult(c, undefined, true); });
+  $('#fNot').addEventListener('click', () => {
+    const c = foundCard;
+    if (binder.on && c && inStack(c)) { mark('duplicate skipped'); keptCard = c; } else mark('wrong');   // a skipped duplicate isn't asked about again while it's in the box
+    resumeScan();
+  });
+  // Keep the match (it goes to Recent scans) and go straight back to scanning; in stack mode, add it to the stack.
   $('#fNext').addEventListener('click', () => {
+    if (binder.on) { stackAccept(); return; }
     const c = foundCard; if (!c) return;
     mark('accepted · scan another'); recordRecent(c, null); keptCard = c;
     try { renderHome(); } catch (e) {}

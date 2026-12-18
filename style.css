@@ -294,6 +294,9 @@ svg{flex:none}
 .mend{text-align:right;display:flex;flex-direction:column}
 .mprice{font-weight:700;font-size:19px;letter-spacing:-.02em}
 .mview{font-size:12px;color:#52525B}
+.match.stackmode .mview{display:none}
+.match.dup .mhow{color:#B45309}
+.match.dup .mhow svg{display:none}
 .matchrow{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
 .matchnext{display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:0 16px;border:0;border-radius:999px;background:#fff;color:#0A0A0B;font-size:13px;font-weight:600;box-shadow:0 8px 20px rgba(0,0,0,.35)}
 .matchnext svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
