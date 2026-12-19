@@ -3,7 +3,7 @@
    Price source: TCGdex (free, no key), with pokemontcg.io as an extra until it shuts down. Everything runs in the browser. */
 
 // The app's version, shown at the bottom of Settings. Keep it equal to VERSION in sw.js (a test checks).
-const APP_VERSION = 'v49';
+const APP_VERSION = 'v50';
 const PTCG = 'https://api.pokemontcg.io/v2';
 const TCGDEX = 'https://api.tcgdex.net/v2/en';
 const PTCG_END = Date.UTC(2027, 2, 1);   // pokemontcg.io stops answering then (it moved to the paid Scrydex)
@@ -1901,14 +1901,18 @@ if (typeof document !== 'undefined') {
     if ($('#result').hidden || !current || cardKey(current) !== nudgeFor || nudgeDone === nudgeFor) return;
     if (!$('#bnLinks').children.length || document.querySelector('.sheetwrap:not([hidden]), dialog[open]')) { nudgeReset(); return; }
     const p = priceFor(current, currentVariant);
-    $('#bnSub').textContent = current.name + (p.price != null ? ' · about ' + money(p.price, p.currency) : '');
-    const img = current.thumb || current.image; if (img) $('#bnImg').src = img; else $('#bnImg').removeAttribute('src');
+    $('#bnSub').textContent = [current.name, current.set && current.set.name || current.setName, current.number ? '#' + current.number + (current.total ? '/' + current.total : '') : ''].filter(Boolean).join(' · ');
+    $('#bnPrice').textContent = p.price != null ? 'About ' + money(p.price, p.currency) : '';
+    const img = current.image || current.thumb; if (img) $('#bnImg').src = img; else $('#bnImg').removeAttribute('src');
     nudgeDone = nudgeFor; $('#buyNudge').hidden = false;
   }
   // Any touch, scroll or key on the price page counts as "not idle" and restarts the 10 s.
   ['pointerdown', 'keydown', 'wheel', 'touchmove'].forEach(t => document.addEventListener(t, e => { if (!$('#result').hidden && !e.target.closest('#buyNudge')) nudgeReset(); }, { passive: true }));
   document.addEventListener('scroll', () => { if (!$('#result').hidden) nudgeReset(); }, { passive: true, capture: true });
   $('#bnClose').addEventListener('click', nudgeHide);
+  $('#bnLater').addEventListener('click', nudgeHide);
+  $('#buyNudge').addEventListener('click', e => { if (e.target.id === 'buyNudge') nudgeHide(); });   // tap outside the window closes it
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#buyNudge').hidden) nudgeHide(); });
   $('#bnLinks').addEventListener('click', e => { if (e.target.closest('a')) setTimeout(nudgeHide, 300); });
   // A tap on a shop link on the page itself means they've seen the links: no pop-up for this card.
   $('#rLinks').addEventListener('click', e => { if (e.target.closest('a')) { nudgeDone = nudgeFor; nudgeHide(); } });

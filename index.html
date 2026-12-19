@@ -441,13 +441,15 @@
     <button id="saveCard" class="btn ruby grow"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span id="saveLabel">Add to collection</span></button>
   </div>
   <span id="saveMsg" class="sr" aria-live="polite"></span>
-  <div id="buyNudge" class="buynudge" role="dialog" aria-labelledby="bnTitle" hidden>
-    <button type="button" id="bnClose" class="bnx" aria-label="Close">×</button>
-    <img id="bnImg" alt="">
-    <div class="bnbody">
+  <div id="buyNudge" class="buynudge" hidden>
+    <div class="bnpanel" role="dialog" aria-modal="true" aria-labelledby="bnTitle">
+      <button type="button" id="bnClose" class="bnx" aria-label="Close">×</button>
+      <img id="bnImg" alt="">
       <b id="bnTitle">Want to buy this card?</b>
-      <span id="bnSub" class="dim small"></span>
+      <span id="bnSub" class="bnsub"></span>
+      <span id="bnPrice" class="bnprice"></span>
       <div class="bnlinks" id="bnLinks"></div>
+      <button type="button" id="bnLater" class="bnlater">No thanks</button>
       <span class="dim tiny" id="bnAff" hidden>Cardside may earn a small commission, at no extra cost to you.</span>
     </div>
   </div>
