@@ -1,0 +1,15 @@
+tesseract.js 5.1.1, tesseract.js-core 5.1.1 (from npm)
+a8e29918d098b2b06e1012bdaeffb4aec0445c5d5654709023e0bd1f442a80e8  dist/tesseract.min.js
+aca1229639fc9907d86f96e825955a2b7c5716d17f3bc3acd71f9c7ab66181fc  dist/worker.min.js
+fc54a973687325599214294ec90ea9665309cbdf6ca727c43a64651f24e923f7  core/tesseract-core-lstm.js
+5db58ea4d1bd4256be81e8ae3b4fa226c4625dfba1850b1b3308dbf3700e9929  core/tesseract-core-lstm.wasm
+8f04aa0cc81e7bde33f80e92fa01a7a665f0b4884d098acf5de9c7104a11dfaa  core/tesseract-core-lstm.wasm.js
+4135a3f6f1cccf3bc92058c1273c49bb4cff6356e1ba15d1b8b4e76e9890526b  core/tesseract-core-simd-lstm.js
+66b601224a0c4a8977bc9d92dd39841189f9ca22cc4122fcd7208cdb0961eeef  core/tesseract-core-simd-lstm.wasm
+ce20eda9533cbed1e6c2b4276fbae1e0adc61b6754b5513084be601787b457cf  core/tesseract-core-simd-lstm.wasm.js
+74f0f7bacae500794c9e61a54956f23c3b271bf15a9847776d98f93164ba9400  core/tesseract-core-simd.js
+baa2f54ef5af43ada4605fd7ae999bde3c6ecc96bfe0d0410b0b4f4a5f9c8b91  core/tesseract-core-simd.wasm
+63f232c4f7a97b04e52eb940202700b2c6239783a75d0ff0553274fac530cd5c  core/tesseract-core-simd.wasm.js
+c8ff737be3e8e12f6426773f13186965ea4455977ab12a759f051da7c6493100  core/tesseract-core.js
+b47a852b19181ae0999f9d970c368cd351135a320ea978b35bd38602d8bcc0bc  core/tesseract-core.wasm
+2b8c8c92b8788807061fb4bb16c5acdf000c149e100255f879f78d2c58ca9969  core/tesseract-core.wasm.js
