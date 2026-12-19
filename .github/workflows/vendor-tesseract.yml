@@ -1,0 +1,41 @@
+# Copies the text-reader (Tesseract.js) files into vendor/tesseract/ so the app serves them itself instead of loading
+# code from an outside CDN. Runs when vendor/tesseract/VERSION or this file changes (or by hand). To upgrade Tesseract,
+# change the version below and in vendor/tesseract/VERSION.
+name: Vendor Tesseract
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['vendor/tesseract/VERSION', '.github/workflows/vendor-tesseract.yml']
+permissions:
+  contents: write
+jobs:
+  vendor:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Download Tesseract.js from npm
+        run: |
+          set -e
+          V=$(tr -d ' \n' < vendor/tesseract/VERSION)
+          mkdir -p /tmp/t && cd /tmp/t && npm init -y >/dev/null && npm install --no-audit --no-fund "tesseract.js@$V"
+          CORE=$(node -p "require('/tmp/t/node_modules/tesseract.js-core/package.json').version")
+          cd "$GITHUB_WORKSPACE"
+          rm -rf vendor/tesseract/dist vendor/tesseract/core && mkdir -p vendor/tesseract/dist vendor/tesseract/core
+          cp /tmp/t/node_modules/tesseract.js/dist/tesseract.min.js /tmp/t/node_modules/tesseract.js/dist/worker.min.js vendor/tesseract/dist/
+          cp /tmp/t/node_modules/tesseract.js-core/tesseract-core*.js /tmp/t/node_modules/tesseract.js-core/tesseract-core*.wasm vendor/tesseract/core/ 2>/dev/null || true
+          cp /tmp/t/node_modules/tesseract.js/LICENSE* vendor/tesseract/ 2>/dev/null || true
+          { echo "tesseract.js $V, tesseract.js-core $CORE (from npm)"; cd vendor/tesseract && sha256sum dist/* core/*; } > vendor/tesseract/SHA256SUMS.txt
+          ls -la vendor/tesseract/dist vendor/tesseract/core
+          cat vendor/tesseract/SHA256SUMS.txt
+      - name: Commit
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+          git add vendor/tesseract
+          git diff --cached --quiet && { echo "No changes"; exit 0; }
+          git commit -m "Vendor Tesseract.js files (served from cardside.app, not a CDN)"
+          for i in 1 2 3; do git pull --rebase origin main && git push origin main && break; sleep 5; done
