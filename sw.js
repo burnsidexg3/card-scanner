@@ -1,12 +1,14 @@
 'use strict';
 /* Offline support: keep the app itself and the text-reader files so the page opens without a connection.
    Price lookups always go to the network (stale prices would be misleading), so they are never cached. */
-const VERSION = 'v52';
+const VERSION = 'v53';
 const SHELL = `card-scanner-shell-${VERSION}`;
 const LIBS = `card-scanner-libs-${VERSION}`;
 // The text reader's files keep their own saved copy across app updates (several MB); change this with vendor/tesseract/VERSION.
 const VENDOR = 'card-scanner-tesseract-5.1.1';
-const FILES = ['./', 'index.html', 'theme.js', 'app.js', 'style.css', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png', 'icon-maskable-512.png', 'favicon-32.png', 'privacy.html'];
+// No 'index.html' or 'privacy.html' here: the host redirects those to '/' and '/privacy', and a page saved from a redirect
+// can't be shown ("This site can't be reached").
+const FILES = ['./', 'theme.js', 'app.js', 'style.css', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png', 'icon-maskable-512.png', 'favicon-32.png', 'privacy'];
 const LIB_HOSTS = ['cdn.jsdelivr.net', 'tessdata.projectnaptha.com', 'fonts.googleapis.com', 'fonts.gstatic.com'];
 
 self.addEventListener('install', e => {
@@ -65,10 +67,11 @@ self.addEventListener('fetch', e => {
   // The app's own files: show the saved copy straight away and refresh it in the background.
   if (url.origin === self.location.origin) {
     e.respondWith(caches.open(SHELL).then(async cache => {
-      const hit = await cache.match(req, { ignoreSearch: true });
-      const net = fetch(req).then(res => { if (res && res.ok) cache.put(req, res.clone()); return res; }).catch(() => null);
+      let hit = await cache.match(req, { ignoreSearch: true });
+      if (hit && hit.redirected) { cache.delete(req, { ignoreSearch: true }); hit = null; }   // a saved redirect can't be shown: use the network
+      const net = fetch(req).then(res => { if (res && res.ok && !res.redirected) cache.put(req, res.clone()); return res; }).catch(() => null);
       if (hit) { e.waitUntil(net); return hit; }
-      return (await net) || (req.mode === 'navigate' ? cache.match('index.html') : Response.error());
+      return (await net) || (req.mode === 'navigate' ? cache.match('./') : Response.error());
     }));
     return;
   }

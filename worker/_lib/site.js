@@ -62,7 +62,7 @@ export function page({ title, desc, path, body, crumbs = [], status = 200, image
 <style>${CSS}</style>${ld}</head><body>
 <header class="top"><a class="brand" href="/"><img src="/icon-192.png" alt="">Cardside</a><nav><a href="/sets">All sets</a><a href="/">Scan a card</a></nav></header>
 <main>${crumbs.length > 1 ? `<div class="crumbs">${crumbs.slice(0, -1).map(([n, h]) => `<a href="${esc(h)}">${esc(n)}</a>`).join(' › ')}</div>` : ''}${body}</main>
-<footer>Prices from TCGdex (TCGplayer and Cardmarket), updated daily; they’re estimates for ungraded cards. Some shop links are affiliate links: Cardside may earn a small commission at no extra cost to you. As an Amazon Associate I earn from qualifying purchases. Not affiliated with Nintendo, The Pokémon Company or any marketplace. <a href="/privacy.html">Privacy</a></footer>
+<footer>Prices from TCGdex (TCGplayer and Cardmarket), updated daily; they’re estimates for ungraded cards. Some shop links are affiliate links: Cardside may earn a small commission at no extra cost to you. As an Amazon Associate I earn from qualifying purchases. Not affiliated with Nintendo, The Pokémon Company or any marketplace. <a href="/privacy">Privacy</a></footer>
 </body></html>`;
   return new Response(html, { status, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': status === 200 ? 'public, max-age=3600, s-maxage=21600' : 'public, max-age=300' } });
 }
