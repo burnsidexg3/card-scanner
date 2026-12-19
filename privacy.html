@@ -9,7 +9,13 @@
 <script src="theme.js"></script>
 <link rel="stylesheet" href="style.css">
 <style>
-  .legal{max-width:640px;margin:0 auto;padding:24px 20px 64px;line-height:1.55}
+  /* A normal scrolling page (the app's own layout locks the page and scrolls only its inner screens) */
+  html{height:auto;overflow:auto;overscroll-behavior:auto}
+  body{height:auto;overflow:visible;overscroll-behavior:auto}
+  body{display:block}
+  .legalbar{position:sticky;top:0;z-index:5;display:flex;align-items:center;padding:calc(env(safe-area-inset-top) + 8px) 12px 8px;background:var(--bg);box-shadow:0 1px 0 var(--line)}
+  .legalbar a{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0 14px;border-radius:999px;background:var(--surface2);color:var(--ink);font-weight:600;text-decoration:none}
+  .legal{max-width:640px;margin:0 auto;padding:16px 20px calc(env(safe-area-inset-bottom) + 64px);line-height:1.55}
   .legal h1{font-size:24px;margin:8px 0 4px}
   .legal h2{font-size:17px;margin:28px 0 8px}
   .legal p,.legal li{font-size:15px}
@@ -18,10 +24,10 @@
 </style>
 </head>
 <body>
+<div class="legalbar"><a href="./" id="back">← Back to Cardside</a></div>
 <main class="legal">
-  <p><a href="./">← Back to Cardside</a></p>
   <h1>Privacy &amp; affiliate links</h1>
-  <p class="dim small">Last updated December 17, 2026</p>
+  <p class="dim small">Last updated December 19, 2026</p>
 
   <h2>The short version</h2>
   <p>Cardside has no accounts, and it stores nothing about you on a server unless you use a backup code or turn on price-drop alerts (see below). Your collection, wish list, scanned stack, recent scans and settings stay in your browser on your device.</p>
@@ -32,8 +38,8 @@
   <h2>What gets sent to other services</h2>
   <ul>
     <li><strong>Card lookups:</strong> to find a card and its price, the app sends the card’s name, number or set to <a href="https://pokemontcg.io" rel="noopener">pokemontcg.io</a> and <a href="https://tcgdex.dev" rel="noopener">TCGdex</a>.</li>
-    <li><strong>App files:</strong> the text reader (Tesseract) loads from jsDelivr, fonts load from Google Fonts, and card images load from the card databases.</li>
-    <li><strong>Hosting:</strong> the site runs on Cloudflare Pages, which keeps standard technical logs.</li>
+    <li><strong>App files:</strong> the text reader (Tesseract) comes from Cardside itself and its English language data from jsDelivr, fonts load from Google Fonts, and card images load from the card databases.</li>
+    <li><strong>Hosting:</strong> the site runs on Cloudflare, which keeps standard technical logs.</li>
   </ul>
   <p>Like any website, these services see your IP address and browser type when your phone contacts them. Cardside doesn’t use analytics or advertising trackers.</p>
 
@@ -59,5 +65,6 @@
   <h2>Not affiliated</h2>
   <p>Cardside isn’t affiliated with Nintendo, The Pokémon Company, TCGplayer, eBay, Amazon or Cardmarket. Pokémon names and images belong to their owners.</p>
 </main>
+<script src="privacy.js"></script>
 </body>
 </html>
