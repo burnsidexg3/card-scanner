@@ -3,7 +3,7 @@
    Price source: TCGdex (free, no key), with pokemontcg.io as an extra until it shuts down. Everything runs in the browser. */
 
 // The app's version, shown at the bottom of Settings. Keep it equal to VERSION in sw.js (a test checks).
-const APP_VERSION = 'v51';
+const APP_VERSION = 'v52';
 const PTCG = 'https://api.pokemontcg.io/v2';
 const TCGDEX = 'https://api.tcgdex.net/v2/en';
 const PTCG_END = Date.UTC(2027, 2, 1);   // pokemontcg.io stops answering then (it moved to the paid Scrydex)
@@ -1031,7 +1031,10 @@ if (typeof document !== 'undefined') {
     if (worker) return Promise.resolve(worker);
     if (!workerP) {
       if (!window.Tesseract) return Promise.reject(new Error('The text reader didn’t load. Check your connection and reload.'));
-      workerP = Tesseract.createWorker('eng', 1).then(w => (worker = w)).catch(e => { workerP = null; throw e; });
+      // The text reader's files are served from this site (vendor/tesseract, copied from npm by the "Vendor Tesseract"
+      // job), not a CDN; only the English language data (a data file, not code) still comes from jsDelivr.
+      const T = p => new URL('vendor/tesseract/' + p, location.href).href;
+      workerP = Tesseract.createWorker('eng', 1, { workerPath: T('dist/worker.min.js'), corePath: T('core'), workerBlobURL: false }).then(w => (worker = w)).catch(e => { workerP = null; throw e; });
     }
     return workerP;
   }

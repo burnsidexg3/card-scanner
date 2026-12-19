@@ -12,7 +12,7 @@ Context for Claude Code sessions working on this repo. Read this first.
 - The owner (burnsidexg3) mostly works from a phone and is not a developer: explain changes in plain words, and send screenshots when the look changes.
 
 ## How it works
-- **Camera + reading:** live camera with a card-shaped guide box. Auto-snapshot once the card lines up and is sharp, straighten the card, then read the number/name with **Tesseract.js** (loaded from a CDN, runs on the phone). If the number can't be read, guess from the name and show tappable matches.
+- **Camera + reading:** live camera with a card-shaped guide box. Auto-snapshot once the card lines up and is sharp, straighten the card, then read the number/name with **Tesseract.js** (served from `vendor/tesseract/`, copied from npm by the `vendor-tesseract.yml` job when `vendor/tesseract/VERSION` changes; to upgrade, change the version there and the cache name `VENDOR` in `sw.js`, then test; runs on the phone). If the number can't be read, guess from the name and show tappable matches.
 - **Picture matching:** `data/art/index.bin` + `meta.json` is an artwork index built by `scripts/build-index.js` (meta rows: `[ptcgId or "tcgdex:<id>", name, number, setId, tcgdexId]`; new sets come from TCGdex once pokemontcg.io is gone; a picture match fetches the card from TCGdex by `tcgdexId`); `app.js` compares the photo against it and combines art + name + number clues. It loads when the camera opens. A number read is trusted on one read only if the matched card is among the artwork's top 40 look-alikes (`artConfirm`); a misread number lands there ~0.2% of the time vs ~99% for the right card (simulated).
 - **Prices:** TCGdex is the main source (TCGplayer USD + Cardmarket EUR, updated daily). pokemontcg.io is optional: it moved to the paid Scrydex and keys stop on 1 March 2027 (`PTCG_END`), its prices were weeks stale, so `mergeCards` keeps the fresher price, `lookup` waits at most `PTCG_GRACE` for it once TCGdex has the card, and `ptcgGet` rests it after failures. Saved cards known only by a pokemontcg.io id are found on TCGdex by name + number on refresh. Region (US/EU) picked from browser language, switchable in Settings.
 - **Price history:** `data/hist/<set>.json` (`{ d: [dates], us: { id: [prices] }, eu: {…} }`), one point a day appended by `scripts/build-top.js` since 2026-12-18 (`histAdd`; older than `HIST_DAILY` days thins to Mondays). Shown by `loadHist` in the app and on `/cards/<id>` (`histSvg`). Don't delete these files: the history can't be rebuilt.
@@ -31,13 +31,14 @@ Context for Claude Code sessions working on this repo. Read this first.
 - `refresh-top.yml`: daily, commits "Refresh top cards data".
 - `build-art-index.yml`: weekly, rebuilds the artwork index and runs `scripts/art-selftest.js`.
 - `embed-experiment.yml`: manual-only accuracy experiment (AI image embeddings). Not part of the app.
+- `vendor-tesseract.yml`: copies Tesseract.js (and its core) from npm into `vendor/tesseract/` with SHA256SUMS.txt; runs when `vendor/tesseract/VERSION` or the job changes.
 - `price-alerts.yml`: daily, calls `/api/alerts/run` with the `ALERTS_RUN_TOKEN` repository secret (does nothing without it).
 
 ## Rules for every change
 1. **Before pushing, always** `git fetch origin main && git rebase origin/main`. The bots and other sessions push often, so a push without this gets rejected.
 2. **Bump `VERSION` in `sw.js`** (e.g. `v34` → `v35`) on every release that changes app files, or phones keep the old cached version. Bump `APP_VERSION` at the top of `app.js` to match (shown at the bottom of Settings; a test checks they match). Add any new app file to the shell list in `sw.js`.
 3. **Run the tests:** `node --test tests/app.test.js` (run the file directly: `node --test tests/` gives a false failure). All must pass.
-4. Check the real flow in a headless browser when the UI or scanning changes (Playwright + Chrome, serve with `python3 -m http.server 8765`, fake camera via Chrome flags, mock the price APIs and the Tesseract CDN).
+4. Check the real flow in a headless browser when the UI or scanning changes (Playwright + Chrome, serve with `python3 -m http.server 8765`, fake camera via Chrome flags, mock the price APIs and the Tesseract script).
 5. **Security:** the Worker adds security headers to its answers (`SECURITY_HEADERS` in `worker/index.js`); the static files get theirs from `_headers`. Speed limits per visitor (`WRITE_LIMIT`, `EBAY_LIMIT` in `wrangler.jsonc`, `worker/_lib/limit.js`) guard backups, alerts and uncached eBay searches. The full content security policy is report-only for now (reports in the Worker logs via `/api/csp`); no inline scripts (the theme script is `theme.js`).
 6. Keep it free: the app itself stays static; server pieces only in the small Worker on the free tier, no paid APIs, no keys or secrets in the repo.
 7. Keep the README in sync with user-facing changes.
