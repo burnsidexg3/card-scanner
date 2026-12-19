@@ -3,7 +3,7 @@
    Price source: TCGdex (free, no key), with pokemontcg.io as an extra until it shuts down. Everything runs in the browser. */
 
 // The app's version, shown at the bottom of Settings. Keep it equal to VERSION in sw.js (a test checks).
-const APP_VERSION = 'v47';
+const APP_VERSION = 'v48';
 const PTCG = 'https://api.pokemontcg.io/v2';
 const TCGDEX = 'https://api.tcgdex.net/v2/en';
 const PTCG_END = Date.UTC(2027, 2, 1);   // pokemontcg.io stops answering then (it moved to the paid Scrydex)
@@ -2904,6 +2904,8 @@ if (typeof document !== 'undefined') {
   if (darkQuery && darkQuery.addEventListener) darkQuery.addEventListener('change', paintTheme);
   paintTheme();
 
+  // No zooming in the app: iPhone ignores the viewport setting, so block pinch gestures here (double-tap zoom is off via touch-action in style.css).
+  ['gesturestart', 'gesturechange'].forEach(t => document.addEventListener(t, e => e.preventDefault(), { passive: false }));
   /* ---------- Wiring ---------- */
   function stackAccept() {
     const c = foundCard, how = foundHow; if (!c) return;

@@ -1,3 +1,6 @@
+/* App feel: no double-tap or pinch zoom anywhere in the app */
+html{touch-action:manipulation;-webkit-text-size-adjust:100%;text-size-adjust:100%}
+body{touch-action:pan-x pan-y}
 /* Cardside v2 — modern, dark-first.
    Theme lives on <html data-theme="dark|light|auto">; auto follows the phone. The camera is always dark. */
 :root{
