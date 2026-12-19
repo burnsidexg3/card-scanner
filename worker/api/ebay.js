@@ -1,6 +1,7 @@
 // /api/ebay?q=<search>&num=<card number>&graded=1 → { configured, count, from, currency, items: [{ title, price, image, url }] }
 // Answers are cached at Cloudflare's edge for an hour, so one search serves everyone looking at that card.
 import { searchEbay } from '../_lib/ebay.mjs';
+import { tooMany } from '../_lib/limit.js';
 
 const json = (obj, maxAge = 3600) => new Response(JSON.stringify(obj), { headers: { 'Content-Type': 'application/json', 'Cache-Control': `public, max-age=${maxAge}` } });
 
@@ -12,6 +13,7 @@ export async function onRequestGet(ctx) {
   const key = new Request(`https://cache.cardside.app/ebay?q=${encodeURIComponent(q)}&num=${encodeURIComponent(u.searchParams.get('num') || '')}&g=${u.searchParams.get('graded') ? 1 : 0}`);
   const cache = caches.default, hit = await cache.match(key);
   if (hit) return hit;
+  if (ctx.limit && !(await ctx.limit('EBAY_LIMIT'))) return tooMany();
   try {
     const out = await searchEbay(env, q, { num: u.searchParams.get('num') || '', graded: !!u.searchParams.get('graded') });
     const res = json({ configured: true, ...out });

@@ -604,13 +604,53 @@ test('Worker routes /api/graded', async () => {
 test('backup codes: made from words, typed loosely, checked strictly', async () => {
   const B = await import('../worker/api/backup.js');
   let k = 0; const code = B.newCode(n => (k++ * 37) % n);
-  assert.match(code, /^[A-Z]+-[A-Z]+-[A-Z]+-\d{2}$/);
+  assert.match(code, /^([A-Z]+-){4}\d{4}$/);
+  assert.equal(B.normCode(code.toLowerCase().replace(/-/g, ' ')), code);
   assert.equal(B.normCode(' maple orbit  river 42 '), 'MAPLE-ORBIT-RIVER-42');
   assert.equal(B.normCode('Maple-Orbit-River-07'), 'MAPLE-ORBIT-RIVER-07');
   assert.equal(B.normCode('maple orbit 42'), null);
   assert.equal(B.normCode('<script>'), null);
   const W = await import('../worker/index.js');
   assert.ok(W.match('/api/backup'));
+});
+
+test('backups: only the phone with the write key can change one; older codes get a key on their next backup', async () => {
+  const B = await import('../worker/api/backup.js');
+  const store = new Map(), env = { ALERTS: { get: async (k, t) => store.has(k) ? (t === 'json' ? JSON.parse(store.get(k)) : store.get(k)) : null, put: async (k, v) => store.set(k, v) } };
+  const post = async body => { const r = await B.onRequestPost({ env, request: new Request('https://x/api/backup', { method: 'POST', body: JSON.stringify(body) }) }); return { status: r.status, ...(await r.json()) }; };
+  const get = async code => B.onRequestGet({ env, request: new Request('https://x/api/backup?code=' + encodeURIComponent(code)) });
+  const age = code => { const k = 'bk:' + code, v = JSON.parse(store.get(k)); v.updated = '2020-01-01T00:00:00Z'; store.set(k, JSON.stringify(v)); };
+  const a = await post({ data: { col: [{ name: 'Pikachu' }] } });
+  assert.match(a.key, /^[0-9a-f]{32}$/); assert.ok(B.normCode(a.code));
+  assert.ok(!store.get('bk:' + a.code).includes(a.key), 'the key itself is never stored');
+  age(a.code);
+  const same = await post({ code: a.code, key: a.key, data: { col: [{ name: 'Pikachu' }, { name: 'Eevee' }] } });
+  assert.equal(same.code, a.code); assert.equal(same.key, undefined);
+  age(a.code);
+  const thief = await post({ code: a.code, data: { col: [] } });   // code but no key: saved elsewhere, the original is untouched
+  assert.notEqual(thief.code, a.code);
+  const kept = await (await get(a.code)).json(); assert.equal(kept.data.col.length, 2);
+  const wrong = await post({ code: a.code, key: 'f'.repeat(32), data: { col: [] } }); assert.notEqual(wrong.code, a.code);
+  assert.equal((await post({ code: a.code, key: a.key, data: { col: [{ name: 'Pikachu' }] } })).code, a.code);
+  assert.equal((await post({ code: a.code, key: a.key, data: { col: [] } })).status, 429, 'one backup at a time per code');
+  // an older backup (three words, two digits, no key) is claimed by the next phone that backs it up
+  store.set('bk:MAPLE-ORBIT-RIVER-42', JSON.stringify({ data: { col: [] }, updated: '2026-01-01T00:00:00Z' }));
+  const claim = await post({ code: 'maple orbit river 42', data: { col: [{ name: 'Mew' }] } });
+  assert.equal(claim.code, 'MAPLE-ORBIT-RIVER-42'); assert.match(claim.key, /^[0-9a-f]{32}$/);
+  age('MAPLE-ORBIT-RIVER-42');
+  assert.notEqual((await post({ code: 'MAPLE-ORBIT-RIVER-42', data: { col: [] } })).code, 'MAPLE-ORBIT-RIVER-42');
+});
+
+test('worker: speed limits and security headers', async () => {
+  const W = await import('../worker/index.js');
+  const { limiter } = await import('../worker/_lib/limit.js');
+  let n = 0; const env = { WRITE_LIMIT: { limit: async ({ key }) => ({ success: key.endsWith('1.2.3.4') && ++n <= 2 }) } };
+  const lim = limiter(env, new Request('https://x/', { headers: { 'CF-Connecting-IP': '1.2.3.4' } }));
+  assert.equal(await lim('WRITE_LIMIT'), true); assert.equal(await lim('WRITE_LIMIT'), true); assert.equal(await lim('WRITE_LIMIT'), false);
+  assert.equal(await lim('EBAY_LIMIT'), true, 'no binding: allowed');
+  const res = await W.default.fetch(new Request('https://cardside.app/api/backup'), { ALERTS: null }, { waitUntil() {} });
+  assert.equal(res.headers.get('X-Frame-Options'), 'DENY');
+  assert.match(res.headers.get('Content-Security-Policy'), /frame-ancestors 'none'/);
 });
 
 test('cards without a TCGdex picture borrow the artwork index one, else get a stand-in', () => {

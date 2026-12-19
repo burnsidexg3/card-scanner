@@ -4,6 +4,7 @@
 //   DELETE { endpoint }           → forgets this phone
 // Stored in the KV namespace bound as ALERTS, under "sub:<sha256 of the push endpoint>". Nothing else about the person is kept.
 import { sha256hex } from '../../_lib/push.mjs';
+import { tooMany } from '../../_lib/limit.js';
 
 const json = (obj, status = 200) => new Response(JSON.stringify(obj), { status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
 const configured = env => !!(env.ALERTS && env.VAPID_PUBLIC_KEY && env.VAPID_PRIVATE_KEY);
@@ -15,8 +16,9 @@ export async function onRequestGet({ env }) {
   return json(configured(env) ? { configured: true, key: env.VAPID_PUBLIC_KEY } : { configured: false });
 }
 
-export async function onRequestPost({ env, request }) {
+export async function onRequestPost({ env, request, limit }) {
   if (!configured(env)) return json({ configured: false }, 503);
+  if (limit && !(await limit('WRITE_LIMIT'))) return tooMany();
   let b; try { b = await request.json(); } catch (e) { return json({ error: 'bad request' }, 400); }
   const sub = b && b.sub;
   if (!sub || !okEndpoint(sub.endpoint, env) || !sub.keys) return json({ error: 'bad subscription' }, 400);
@@ -31,8 +33,9 @@ export async function onRequestPost({ env, request }) {
   return json({ ok: true, count: items.length });
 }
 
-export async function onRequestDelete({ env, request }) {
+export async function onRequestDelete({ env, request, limit }) {
   if (!configured(env)) return json({ configured: false }, 503);
+  if (limit && !(await limit('WRITE_LIMIT'))) return tooMany();
   let b; try { b = await request.json(); } catch (e) { return json({ error: 'bad request' }, 400); }
   if (!b || typeof b.endpoint !== 'string') return json({ error: 'bad request' }, 400);
   const h = await sha256hex(b.endpoint);

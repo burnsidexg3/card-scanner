@@ -6,9 +6,7 @@
 <title>Privacy &amp; affiliate links — Cardside</title>
 <meta name="description" content="How Cardside handles your data, and how its affiliate links work.">
 <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
-<script>
-  try { var t = localStorage.getItem('card-scanner-theme'); if (t === 'light' || t === 'dark' || t === 'auto') document.documentElement.dataset.theme = t; } catch (e) {}
-</script>
+<script src="theme.js"></script>
 <link rel="stylesheet" href="style.css">
 <style>
   .legal{max-width:640px;margin:0 auto;padding:24px 20px 64px;line-height:1.55}
@@ -40,7 +38,7 @@
   <p>Like any website, these services see your IP address and browser type when your phone contacts them. Cardside doesn’t use analytics or advertising trackers.</p>
 
   <h2>Backup code (optional)</h2>
-  <p>If you use “Backup code” in Settings, a copy of your collection and wish list is kept on Cardside’s server (Cloudflare) under that code, so you can restore it on another phone. Anyone with the code can see and update that backup, so keep it private. It is deleted a year after the last backup.</p>
+  <p>If you use “Backup code” in Settings, a copy of your collection and wish list is kept on Cardside’s server (Cloudflare) under that code, so you can restore it on another phone. Anyone with the code can see that backup, so keep it private. Only the phone that made it can change it: that phone keeps a private key, and the server stores only a scrambled form of it. It is deleted a year after the last backup.</p>
 
   <h2>Price-drop alerts (optional)</h2>
   <p>If you turn on price-drop alerts in your wish list, Cardside keeps two things on its server (Cloudflare): the push address your browser gives it for notifications, and the cards on your wish list with the price when you added them. Once a day it checks those prices and sends a notification when one gets cheaper. Nothing else about you is stored. Turning alerts off deletes both.</p>

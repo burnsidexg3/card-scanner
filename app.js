@@ -3,7 +3,7 @@
    Price source: TCGdex (free, no key), with pokemontcg.io as an extra until it shuts down. Everything runs in the browser. */
 
 // The app's version, shown at the bottom of Settings. Keep it equal to VERSION in sw.js (a test checks).
-const APP_VERSION = 'v50';
+const APP_VERSION = 'v51';
 const PTCG = 'https://api.pokemontcg.io/v2';
 const TCGDEX = 'https://api.tcgdex.net/v2/en';
 const PTCG_END = Date.UTC(2027, 2, 1);   // pokemontcg.io stops answering then (it moved to the paid Scrydex)
@@ -2784,11 +2784,12 @@ if (typeof document !== 'undefined') {
       : 'Save your collection and wish list online under a code, to restore on any phone';
   }
   async function backupNow(silent) {
-    const r = await fetch('/api/backup', { method: 'POST', keepalive: !!silent, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: bk.code || null, data: { col, wants } }) });
+    const r = await fetch('/api/backup', { method: 'POST', keepalive: !!silent, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: bk.code || null, key: bk.key || null, data: { col, wants } }) });
     const d = await r.json().catch(() => ({}));
     if (!r.ok || !d.code) throw new Error(d.error || 'backup failed');
     const isNew = d.code !== bk.code;
-    bk = { code: d.code, at: Date.now(), dirty: false }; saveBk();
+    // The write key (only this phone has it) lets this phone change the backup; a new code always comes with a new key.
+    bk = { code: d.code, key: d.key || (isNew ? null : bk.key) || null, at: Date.now(), dirty: false }; saveBk();
     if (!silent) {
       try { await navigator.clipboard.writeText(d.code); } catch (e) {}
       toast(isNew ? `Backed up. Your code is ${d.code} (copied). Keep it somewhere safe.` : 'Backed up', isNew ? 9000 : 2600);
@@ -2797,7 +2798,8 @@ if (typeof document !== 'undefined') {
   }
   function markBackupDirty() { if (bk.code && !bk.dirty) { bk.dirty = true; saveBk(); } }
   async function autoBackup() {
-    if (!bk.code || !bk.dirty || Date.now() - (bk.at || 0) < BK_EVERY) return;
+    const claim = bk.code && !bk.key;   // a code from before write keys: back up once now so this phone gets its key
+    if (!claim && (!bk.code || !bk.dirty || Date.now() - (bk.at || 0) < BK_EVERY)) return;
     if (!(await bkConfig()).configured) return;
     backupNow(true).catch(() => {});
   }
@@ -2809,14 +2811,18 @@ if (typeof document !== 'undefined') {
     finally { b.disabled = false; }
   });
   $('#codeRestore').addEventListener('click', async () => {
-    const t = window.prompt('Type your backup code, for example MAPLE-ORBIT-RIVER-42:');
+    const t = window.prompt('Type your backup code, for example MAPLE-ORBIT-RIVER-COMET-4271:');
     if (!t) return;
     try {
       const r = await fetch('/api/backup?code=' + encodeURIComponent(t.trim()), { cache: 'no-store' }), d = await r.json().catch(() => ({}));
       if (!r.ok || !d.data) { toast(d.error || 'Couldn’t restore. Check the code and your connection.'); return; }
       const n = addBackupCards(d.data.col), m = addBackupWants(d.data.wants);
-      bk = { code: d.code, at: Date.now(), dirty: !!(n || m) }; saveBk(); paintBackup();   // this phone now backs up to the same code
-      toast(`Restored ${n} ${n === 1 ? 'card' : 'cards'}${m ? ` and ${m} wish-list ${m === 1 ? 'card' : 'cards'}` : ''}.`);
+      // Only the phone that made a backup can change it, so this phone gets its own code the next time it backs up.
+      // If this phone already has its own backup, the restored cards go into it at the next backup.
+      const own = bk.code && bk.key && bk.code !== d.code;
+      if (own) { if (n || m) { bk.dirty = true; saveBk(); } } else if (bk.code !== d.code) { bk = {}; saveBk(); }
+      paintBackup();
+      toast(`Restored ${n} ${n === 1 ? 'card' : 'cards'}${m ? ` and ${m} wish-list ${m === 1 ? 'card' : 'cards'}` : ''}.${own ? '' : ' Tap “Back up” to save this phone under its own code.'}`, own ? 3500 : 7000);
     } catch (err) { toast('Couldn’t restore. Check the code and your connection.'); }
   });
 
