@@ -3,7 +3,7 @@
    Price source: TCGdex (free, no key), with pokemontcg.io as an extra until it shuts down. Everything runs in the browser. */
 
 // The app's version, shown at the bottom of Settings. Keep it equal to VERSION in sw.js (a test checks).
-const APP_VERSION = 'v48';
+const APP_VERSION = 'v49';
 const PTCG = 'https://api.pokemontcg.io/v2';
 const TCGDEX = 'https://api.tcgdex.net/v2/en';
 const PTCG_END = Date.UTC(2027, 2, 1);   // pokemontcg.io stops answering then (it moved to the paid Scrydex)
@@ -819,6 +819,7 @@ if (typeof document !== 'undefined') {
   const SUBPAGES = { recents: 'home', top10: 'explore', sets: 'collection', setview: 'collection', wants: 'collection', binder: 'collection', allsets: 'explore' };   // pages opened from a tab; the tab bar stays and highlights their parent
   let lastTab = 'home';
   function show(view) {
+    if (view !== 'result' && typeof nudgeHide === 'function') try { nudgeHide(); } catch (e) {}
     for (const v of [...TABS, ...Object.keys(SUBPAGES), 'camera', 'result']) $('#' + v).hidden = v !== view;
     const isTab = TABS.includes(view) || view in SUBPAGES;
     $('#tabs').hidden = !isTab;
@@ -1865,6 +1866,13 @@ if (typeof document !== 'undefined') {
     ].filter(([n]) => !(!useCm(c) && n === 'Cardmarket') && !(REGION === 'eu' && n === 'TCGplayer'))
       .map(([n, u]) => `<a href="${esc(u)}" target="_blank" rel="noopener sponsored">${n} ↗</a>`).join('');
     $('#affNote').hidden = !affiliateOn();
+    // Same shops for the "Want to buy this card?" pop-up (tagged 'nudge' so its taps can be told apart)
+    $('#bnLinks').innerHTML = (REGION === 'eu'
+      ? [['eBay', affiliateUrl(ebayUrl(c), 'nudge')], ['Cardmarket', (c.cm && c.cm.url) || `https://www.cardmarket.com/en/Pokemon/Products/Search?searchString=${encodeURIComponent(c.name)}`]]
+      : [['TCGplayer', affiliateUrl(tcgplayerUrl(c, currentVariant, AFFILIATE.tcgplayerImpact ? '' : c.tcg && c.tcg.url), 'nudge')], ['eBay', affiliateUrl(ebayUrl(c), 'nudge')]])
+      .map(([n, u]) => `<a href="${esc(u)}" target="_blank" rel="noopener sponsored">${n} ↗</a>`).join('');
+    $('#bnAff').hidden = !affiliateOn();
+    nudgeArm(c);
     // Card care on Amazon (US store only): a magnetic holder for a valuable card, sleeves and toploaders otherwise.
     const care = REGION === 'us' && !!AFFILIATE.amazonTag && !c.graded;
     $('#rCare').hidden = !care;
@@ -1874,6 +1882,36 @@ if (typeof document !== 'undefined') {
       $('#rCareLink').textContent = (/magnetic/.test(q) ? 'Magnetic card holders' : 'Penny sleeves & toploaders') + ' on Amazon ↗';
     }
   }
+
+  /* "Want to buy this card?": after 10 s with no taps or scrolling on a price page, offer the shop links once per card. */
+  const NUDGE_MS = 10000;
+  let nudgeTimer = 0, nudgeFor = '', nudgeDone = '';
+  function nudgeHide() { clearTimeout(nudgeTimer); $('#buyNudge').hidden = true; }
+  function nudgeArm(c) {
+    const key = cardKey(c);
+    if (key !== nudgeFor) { nudgeFor = key; nudgeDone = ''; }
+    nudgeReset();
+  }
+  function nudgeReset() {
+    clearTimeout(nudgeTimer);
+    if (!nudgeFor || nudgeDone === nudgeFor || !$('#buyNudge').hidden) return;
+    nudgeTimer = setTimeout(nudgeShow, NUDGE_MS);
+  }
+  function nudgeShow() {
+    if ($('#result').hidden || !current || cardKey(current) !== nudgeFor || nudgeDone === nudgeFor) return;
+    if (!$('#bnLinks').children.length || document.querySelector('.sheetwrap:not([hidden]), dialog[open]')) { nudgeReset(); return; }
+    const p = priceFor(current, currentVariant);
+    $('#bnSub').textContent = current.name + (p.price != null ? ' · about ' + money(p.price, p.currency) : '');
+    const img = current.thumb || current.image; if (img) $('#bnImg').src = img; else $('#bnImg').removeAttribute('src');
+    nudgeDone = nudgeFor; $('#buyNudge').hidden = false;
+  }
+  // Any touch, scroll or key on the price page counts as "not idle" and restarts the 10 s.
+  ['pointerdown', 'keydown', 'wheel', 'touchmove'].forEach(t => document.addEventListener(t, e => { if (!$('#result').hidden && !e.target.closest('#buyNudge')) nudgeReset(); }, { passive: true }));
+  document.addEventListener('scroll', () => { if (!$('#result').hidden) nudgeReset(); }, { passive: true, capture: true });
+  $('#bnClose').addEventListener('click', nudgeHide);
+  $('#bnLinks').addEventListener('click', e => { if (e.target.closest('a')) setTimeout(nudgeHide, 300); });
+  // A tap on a shop link on the page itself means they've seen the links: no pop-up for this card.
+  $('#rLinks').addEventListener('click', e => { if (e.target.closest('a')) { nudgeDone = nudgeFor; nudgeHide(); } });
 
   function renderResult() {
     const c = current, eu = useCm(c);

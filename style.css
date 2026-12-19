@@ -367,6 +367,17 @@ svg{flex:none}
 .irow{display:flex;gap:10px;align-items:stretch}
 .irow .btn{min-height:54px}
 
+/* "Want to buy this card?" pop-up after 10 s idle on a price page */
+.buynudge{position:fixed;left:12px;right:12px;bottom:calc(env(safe-area-inset-bottom) + 92px);max-width:520px;margin:0 auto;z-index:30;display:flex;gap:12px;align-items:flex-start;padding:14px 40px 14px 14px;border-radius:20px;background:var(--surface2);box-shadow:0 18px 48px rgba(0,0,0,.45),inset 0 0 0 1px var(--line2);animation:rise .25s ease-out}
+.buynudge img{width:46px;height:64px;object-fit:cover;border-radius:6px;flex:none;background:var(--line)}
+.buynudge img:not([src]){display:none}
+.bnbody{display:flex;flex-direction:column;gap:4px;min-width:0}
+.bnbody b{font-size:16px}
+.bnlinks{display:flex;gap:8px;flex-wrap:wrap;margin-top:6px}
+.bnlinks a{display:inline-flex;align-items:center;min-height:38px;padding:0 16px;border-radius:999px;background:var(--ruby);color:#fff;font-weight:600;font-size:14px;text-decoration:none}
+.bnlinks a+a{background:transparent;color:var(--ink);box-shadow:inset 0 0 0 1.5px var(--line2)}
+.bnx{position:absolute;top:6px;right:6px;width:36px;height:36px;border:0;border-radius:50%;background:transparent;color:var(--ink);font-size:24px;line-height:1;opacity:.7}
+.tiny{font-size:11px}
 #toast{position:absolute;left:50%;bottom:calc(env(safe-area-inset-bottom) + 96px);transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:14px;z-index:40;max-width:90vw;text-align:center;font-size:14px;font-weight:500}
 
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
