@@ -3,7 +3,7 @@
    Price source: TCGdex (free, no key), with pokemontcg.io as an extra until it shuts down. Everything runs in the browser. */
 
 // The app's version, shown at the bottom of Settings. Keep it equal to VERSION in sw.js (a test checks).
-const APP_VERSION = 'v54';
+const APP_VERSION = 'v55';
 const PTCG = 'https://api.pokemontcg.io/v2';
 const TCGDEX = 'https://api.tcgdex.net/v2/en';
 const PTCG_END = Date.UTC(2027, 2, 1);   // pokemontcg.io stops answering then (it moved to the paid Scrydex)
@@ -2462,9 +2462,15 @@ if (typeof document !== 'undefined') {
       if (!sv || sv.id !== id) return;
       if (!d || !d.cards) throw new Error('empty');
       const cc = d.cardCount || {};
-      sv = { id, name: d.name, official: cc.official || '', cards: d.cards };
+      sv = { id, name: d.name, official: cc.official || '', cards: d.cards, art: new Map() };
       $('#svMsg').textContent = '';
       renderSetView();
+      // Cards TCGdex has no picture for (common in new sets) borrow one from the artwork index, then the grid redraws.
+      if (d.cards.some(c => !c.image)) artMeta().then(meta => {
+        if (!meta || !sv || sv.id !== id) return;
+        for (const c of sv.cards) if (!c.image) { const pic = borrowedArt(meta, c.id); if (pic) sv.art.set(c.id, pic); }
+        if (sv.art.size) renderSetView();
+      });
     } catch (e) { if (sv && sv.id === id) { $('#svName').textContent = 'Set'; $('#svMsg').textContent = 'Couldn’t load this set. Check your connection and try again.'; } }
   }
   function renderSetView() {
@@ -2481,12 +2487,14 @@ if (typeof document !== 'undefined') {
     const list = cards.filter(c => svFilter === 'all' || (svFilter === 'owned') === c.own);
     $('#svGrid').innerHTML = list.map(c => {
       const card = svCard(c), w = isWanted(card);
-      return `<div class="tilecard${c.own ? '' : ' missing'}"><button type="button" class="art" data-c="${esc(c.id)}" aria-label="${esc(c.name)} #${esc(c.localId)}${c.own ? ', owned' : ''}" style="border:0;padding:0;width:100%">${img(c.image ? c.image + '/low.webp' : '', '', true)}${c.own ? '<span class="badge own">✓</span>' : ''}</button>
+      return `<div class="tilecard${c.own ? '' : ' missing'}"><button type="button" class="art" data-c="${esc(c.id)}" aria-label="${esc(c.name)} #${esc(c.localId)}${c.own ? ', owned' : ''}" style="border:0;padding:0;width:100%">${img(card.thumb || cardPlaceholder(c.name, '#' + c.localId), '', true)}${c.own ? '<span class="badge own">✓</span>' : ''}</button>
         ${c.own ? '' : `<button type="button" class="wantt" data-w="${esc(c.id)}" aria-pressed="${w}" aria-label="${w ? 'Remove from' : 'Add to'} wish list">${heart}</button>`}
         <span class="tn">${esc(c.name)}</span><span class="tm">#${esc(c.localId)}</span></div>`;
     }).join('') || `<p class="msg">${svFilter === 'missing' ? 'You have every card in this set!' : 'None yet.'}</p>`;
   }
-  const svCard = c => ({ name: c.name, number: c.localId, total: sv.official || '', setName: sv.name, image: c.image ? c.image + '/high.webp' : '', thumb: c.image ? c.image + '/low.webp' : '', refs: [{ src: 'tcgdex', id: c.id }], lang: 'en' });
+  // A set-page card's picture: TCGdex's, else one borrowed from the artwork index (sv.art), else none.
+  const svPic = c => c.image ? { image: c.image + '/high.webp', thumb: c.image + '/low.webp' } : (sv && sv.art && sv.art.get(c.id)) || null;
+  const svCard = c => { const p = svPic(c); return { name: c.name, number: c.localId, total: sv.official || '', setName: sv.name, image: p ? p.image : '', thumb: p ? p.thumb : '', refs: [{ src: 'tcgdex', id: c.id }], lang: 'en' }; };
   $('#svGrid').addEventListener('click', e => {
     const w = e.target.closest('[data-w]'), o = e.target.closest('[data-c]');
     const find = id => sv && sv.cards && sv.cards.find(c => c.id === id);
