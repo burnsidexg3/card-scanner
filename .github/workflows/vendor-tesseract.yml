@@ -28,7 +28,7 @@ jobs:
           cp /tmp/t/node_modules/tesseract.js/dist/tesseract.min.js /tmp/t/node_modules/tesseract.js/dist/worker.min.js vendor/tesseract/dist/
           cp /tmp/t/node_modules/tesseract.js-core/tesseract-core*.js /tmp/t/node_modules/tesseract.js-core/tesseract-core*.wasm vendor/tesseract/core/ 2>/dev/null || true
           cp /tmp/t/node_modules/tesseract.js/LICENSE* vendor/tesseract/ 2>/dev/null || true
-          { echo "tesseract.js $V, tesseract.js-core $CORE (from npm)"; cd vendor/tesseract && sha256sum dist/* core/*; } > vendor/tesseract/SHA256SUMS.txt
+          ( echo "tesseract.js $V, tesseract.js-core $CORE (from npm)"; cd vendor/tesseract && sha256sum dist/* core/* ) > /tmp/SHA256SUMS.txt && mv /tmp/SHA256SUMS.txt vendor/tesseract/
           ls -la vendor/tesseract/dist vendor/tesseract/core
           cat vendor/tesseract/SHA256SUMS.txt
       - name: Commit
