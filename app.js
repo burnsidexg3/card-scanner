@@ -3,7 +3,7 @@
    Price source: TCGdex (free, no key), with pokemontcg.io as an extra until it shuts down. Everything runs in the browser. */
 
 // The app's version, shown at the bottom of Settings. Keep it equal to VERSION in sw.js (a test checks).
-const APP_VERSION = 'v55';
+const APP_VERSION = 'v56';
 const PTCG = 'https://api.pokemontcg.io/v2';
 const TCGDEX = 'https://api.tcgdex.net/v2/en';
 const PTCG_END = Date.UTC(2027, 2, 1);   // pokemontcg.io stops answering then (it moved to the paid Scrydex)
@@ -1745,7 +1745,7 @@ if (typeof document !== 'undefined') {
     $('#fName').textContent = card.name || '';
     $('#fMeta').textContent = [card.setName, card.number && '#' + card.number + total, card.rarity].filter(Boolean).join(' · ');
     $('#fHow').textContent = how;
-    $('#fLabel').textContent = useCm(card) ? 'Cardmarket trend' : 'TCGplayer market';
+    $('#fLabel').textContent = p.est ? 'Estimated from Cardmarket' : useCm(card) ? 'Cardmarket trend' : 'TCGplayer market';
     $('#fVal').textContent = p.price != null ? money(p.price, p.currency) : 'See prices';
     // Stack mode: "Keep scanning" adds it to the stack; a card already in the stack asks before adding it again.
     const dup = binder.on && inStack(card);
@@ -1794,6 +1794,33 @@ if (typeof document !== 'undefined') {
   function resultLoading(on, msg) {
     $('#rSpin').hidden = !on;
     if (on) { $('#rVal').textContent = ''; $('#rValLabel').textContent = msg || 'Checking prices…'; $('#rRange').textContent = ''; $('#rBarWrap').hidden = true; }
+  }
+
+  // Euro → dollar rate (data/fx.json, the European Central Bank rate refreshed daily by the data job; last one kept on the phone).
+  let USD_PER_EUR = null;
+  try { const f = JSON.parse(localStorage.getItem('card-scanner-fx') || 'null'); if (f && f.usdPerEur > 0.5 && f.usdPerEur < 2) USD_PER_EUR = f.usdPerEur; } catch (e) {}
+  const toUsd = eur => Math.round(eur * USD_PER_EUR * 100) / 100;
+  getJSON('data/fx.json', 8000).then(f => {
+    if (!f || !(f.usdPerEur > 0.5 && f.usdPerEur < 2)) return;
+    USD_PER_EUR = f.usdPerEur;
+    try { localStorage.setItem('card-scanner-fx', JSON.stringify({ usdPerEur: f.usdPerEur, date: f.date })); } catch (e) {}
+    fxMigrate();
+  }).catch(() => {});
+  // Saved cards and wish-list cards priced in euros (Cardmarket only) switch to the dollar estimate, in the US region.
+  function fxMigrate() {
+    if (REGION !== 'us' || !USD_PER_EUR) return;
+    let c = 0, w = 0;
+    for (const x of col) if (x.currency === 'EUR') {
+      if (num(x.price)) x.price = toUsd(x.price);
+      if (num(x.prevPrice)) x.prevPrice = toUsd(x.prevPrice);
+      x.currency = 'USD'; x.est = true; c++;
+    }
+    for (const x of wants) {
+      if (x.currency === 'EUR') { if (num(x.price)) x.price = toUsd(x.price); x.currency = 'USD'; w++; }
+      if (x.addCurrency === 'EUR') { if (num(x.addPrice)) x.addPrice = toUsd(x.addPrice); x.addCurrency = 'USD'; w++; }
+    }
+    if (c) { saveCol(); try { renderCol(); renderHome(); } catch (e) {} }
+    if (w) saveWants();
   }
 
   let showTok = 0;
@@ -1937,9 +1964,15 @@ if (typeof document !== 'undefined') {
       paintRange(v.low, v.mid, v.high, v.best, 'USD');
     } else if (v) {
       $('#rBarWrap').hidden = true;
-      $('#rValLabel').textContent = 'Cardmarket price trend (Europe)' + (v.name ? ' · ' + v.name : '') + (REGION === 'us' ? ' · TCGplayer doesn’t list this card' : '');
-      $('#rVal').textContent = money(v.trend || v.avg, 'EUR');
-      $('#rRange').textContent = v.low ? `Lowest listing ${money(v.low, 'EUR')}` : '';
+      if (REGION === 'us' && USD_PER_EUR) {   // TCGplayer doesn't list it: Cardmarket's price, shown in dollars
+        $('#rValLabel').textContent = `Estimated from Cardmarket (Europe): ${money(v.trend || v.avg, 'EUR')}` + (v.name ? ' · ' + v.name : '') + ' · TCGplayer doesn’t list this card yet';
+        $('#rVal').textContent = '≈ ' + money(toUsd(v.trend || v.avg));
+        $('#rRange').textContent = v.low ? `Lowest listing ${money(v.low, 'EUR')} (≈ ${money(toUsd(v.low))})` : '';
+      } else {
+        $('#rValLabel').textContent = 'Cardmarket price trend (Europe)' + (v.name ? ' · ' + v.name : '') + (REGION === 'us' ? ' · TCGplayer doesn’t list this card' : '');
+        $('#rVal').textContent = money(v.trend || v.avg, 'EUR');
+        $('#rRange').textContent = v.low ? `Lowest listing ${money(v.low, 'EUR')}` : '';
+      }
     } else {
       $('#rBarWrap').hidden = true;
       $('#rValLabel').textContent = `No ${eu ? 'Cardmarket' : 'TCGplayer'} price listed for this card yet`;
@@ -2110,7 +2143,7 @@ if (typeof document !== 'undefined') {
     if (!c || !c.refs || !c.refs.length) return;
     const p = priceFor(c, variant);
     const entry = { refs: c.refs, name: c.name, setName: c.setName || '', number: c.number || '', total: c.total || '', thumb: c.thumb || '', image: c.image || '',
-      lang: c.lang || 'en', graded: c.graded || '', price: p.price, currency: p.currency, variant: p.variant, at: Date.now() };
+      lang: c.lang || 'en', graded: c.graded || '', price: p.price, currency: p.currency, variant: p.variant, est: !!p.est, at: Date.now() };
     recent = [entry, ...recent.filter(x => !sameRecent(x, entry))].slice(0, 60);
     try { localStorage.setItem(RECENT_KEY, JSON.stringify(recent)); } catch (e) {}
   }
@@ -2128,6 +2161,8 @@ if (typeof document !== 'undefined') {
     if (useCm(card)) {
       const list = cmList(card).filter(x => x.trend || x.avg);
       const v = list.find(x => x.key === variantKey) || list[0];
+      // In the US, a card TCGplayer doesn't list shows its Cardmarket price as an estimate in dollars (daily rate).
+      if (v && REGION === 'us' && USD_PER_EUR) return { price: toUsd(v.trend || v.avg), currency: 'USD', variant: v.key, variantName: v.name, est: true, eur: v.trend || v.avg };
       if (v) return { price: v.trend || v.avg, currency: 'EUR', variant: v.key, variantName: v.name };
       return { price: null, currency: 'EUR', variant: null, variantName: '' };
     }
@@ -2257,7 +2292,7 @@ if (typeof document !== 'undefined') {
     $('#iName').textContent = x.name;
     $('#iMeta').textContent = [x.graded, x.set, x.number, x.variantName].filter(Boolean).join(' · ');
     const q = qtyOf(x), u = unitValue(x);
-    $('#iVal').textContent = money(condValue(x), x.currency) + (q > 1 && u != null ? ` · ${money(u, x.currency)} each` : '');
+    $('#iVal').textContent = money(condValue(x), x.currency) + (q > 1 && u != null ? ` · ${money(u, x.currency)} each` : '') + (x.est && x.currency === 'USD' ? ' · estimated from Cardmarket' : '');
     document.querySelectorAll('#iCond button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.c === condOf(x))));
     $('#iQty').textContent = String(q);
   }
@@ -2717,7 +2752,7 @@ if (typeof document !== 'undefined') {
           const p = priceFor(c, x.variant);
           if (p.price != null) {
             if (num(x.price) && x.currency === p.currency) { x.prevPrice = x.price; x.prevChecked = x.checked; }
-            Object.assign(x, p, { checked: today() });
+            Object.assign(x, p, { est: !!p.est, checked: today() });
           } else noPrice++;
         }
       }
@@ -2934,6 +2969,7 @@ if (typeof document !== 'undefined') {
     if (r === REGION) return;
     REGION = r;
     try { localStorage.setItem(RKEY, REGION); } catch (err) {}
+    fxMigrate();
     paintRegion(); renderCol(); renderHome(); renderTop();
     if (!$('#result').hidden && current && $('#rSpin').hidden) { currentVariant = defaultVariant(current); renderResult(); }
     if (col.some(x => (x.currency === 'EUR') !== (REGION === 'eu')))

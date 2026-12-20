@@ -103,6 +103,14 @@ function borrowImage(c, set) {
     const listed = new Set(sets.map(s => s.id));
     for (const f of fs.readdirSync(path.join(OUT, 'top'))) if (f.endsWith('.json') && !listed.has(f.slice(0, -5))) fs.unlinkSync(path.join(OUT, 'top', f));
   }
+  // The euro-to-dollar rate (European Central Bank, via Frankfurter, free, no key), for showing a card that has only a
+  // Cardmarket price as an estimate in dollars (and the other way round). Kept as it was when the lookup fails.
+  for (const u of ['https://api.frankfurter.dev/v1/latest?base=EUR&symbols=USD', 'https://api.frankfurter.app/latest?from=EUR&to=USD']) {
+    try {
+      const d = await get(u, 2), r = d && d.rates && +d.rates.USD;
+      if (r > 0.5 && r < 2) { fs.writeFileSync(path.join(OUT, 'fx.json'), JSON.stringify({ usdPerEur: r, date: d.date || TODAY, source: 'European Central Bank (via Frankfurter)' })); console.log('EUR→USD', r); break; }
+    } catch (e) { console.warn('Exchange rate lookup failed:', u, e.message); }
+  }
   sets.sort((a, b) => (b.releaseDate || '').localeCompare(a.releaseDate || '') || a.name.localeCompare(b.name));
   fs.writeFileSync(path.join(OUT, 'sets.json'), JSON.stringify({ updated: new Date().toISOString(), sets }));
   console.log(`Done. ${sets.length} sets listed.${failed.length ? ' Failed: ' + failed.join(', ') : ''}`);
