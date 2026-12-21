@@ -3,7 +3,7 @@
    Price source: TCGdex (free, no key), with pokemontcg.io as an extra until it shuts down. Everything runs in the browser. */
 
 // The app's version, shown at the bottom of Settings. Keep it equal to VERSION in sw.js (a test checks).
-const APP_VERSION = 'v57';
+const APP_VERSION = 'v58';
 const PTCG = 'https://api.pokemontcg.io/v2';
 const TCGDEX = 'https://api.tcgdex.net/v2/en';
 const PTCG_END = Date.UTC(2027, 2, 1);   // pokemontcg.io stops answering then (it moved to the paid Scrydex)
@@ -989,7 +989,7 @@ if (typeof document !== 'undefined') {
   // Look a card up in both sources at once and merge. `lang`: leave empty for English first, then other languages if nothing matches.
   // When TCGdex already has the card, pokemontcg.io gets only a moment longer, so a slow or dying pokemontcg.io never holds up a scan.
   const settle = p => p.then(value => ({ status: 'fulfilled', value }), reason => ({ status: 'rejected', reason }));
-  const PTCG_GRACE = 700;
+  const PTCG_GRACE = 0;   // once TCGdex has the card, don't wait for pokemontcg.io (slow, weeks-old prices, ends March 2027): use it only if it has already answered
   async function lookup(ni, words, lang) {
     if (lang && lang !== 'en') return langSearch(ni, words, lang);
     const pP = settle(ptcgSearch(ni, words)), b = await settle(tcgdexSearch(ni, words));
@@ -1170,7 +1170,7 @@ if (typeof document !== 'undefined') {
   // Up to five frames (about half a second), keep the sharpest: shaky hands blur some frames much more than others.
   async function takeBestSnap() {
     const r = guideInVideo(), v = $('#video'); let best = null, bs = -1;
-    for (let i = 0; i < 5; i++) {
+    for (let i = 0; i < 3; i++) {
       if (i) await nextFrame(v);
       if (!v.videoWidth) return best;
       const s = r ? detailSharp(v, r) : 0;
@@ -1251,12 +1251,12 @@ if (typeof document !== 'undefined') {
             camStatus(none ? 'Line up the card' : 'Almost — fit the card to the box', !none && (light || busyTip) || tip);
             await liveStep();
           } else if (!still || !sharp) { steadyN = 0; setGuide('reading'); camStatus(still ? 'Focusing…' : 'Lined up — hold it a moment', light || 'Taking a picture when it’s steady and sharp'); await liveStep(); }
-          else if (++steadyN >= 4) { steadyN = 0; await analyseSnap(false); }
+          else if (++steadyN >= 2) { steadyN = 0; await analyseSnap(false); }
           else { setGuide('reading'); camStatus('Lined up — hold it…', 'Taking a picture'); }
         }
       }
     } catch (e) { console.warn(e); }
-    if (scanning) loopTimer = setTimeout(loop, 120);
+    if (scanning) loopTimer = setTimeout(loop, 90);
   }
   // ---- Scan log: what each snapshot read and how it went, kept on this phone so failures can be diagnosed ----
   const LOGKEY = 'cs_scanlog';
@@ -1279,7 +1279,7 @@ if (typeof document !== 'undefined') {
     $('#scanLogEmpty').hidden = scanLog.length > 0;
     box.innerHTML = scanLog.map(x => `<div class="logrow">
       <div class="logimgs">${x.th ? `<img src="${esc(x.th)}" alt="">` : ''}${x.fl ? `<img src="${esc(x.fl)}" alt="">` : ''}</div>
-      <div class="logtxt"><b>${esc(x.method || 'nothing')}</b> · ${esc(x.out || 'no answer yet')} · ${((x.ms || 0) / 1000).toFixed(1)}s<br>
+      <div class="logtxt"><b>${esc(x.method || 'nothing')}</b> · ${esc(x.out || 'no answer yet')} · ${((x.ms || 0) / 1000).toFixed(1)}s${x.tRead != null ? ` (read ${(x.tRead / 1000).toFixed(1)}s${x.tLook != null ? `, lookup ${(x.tLook / 1000).toFixed(1)}s` : ''})` : ''}<br>
       <span class="dim">${x.deskew ? 'straightened' : 'not straightened'} · number: ${esc(x.num || '—')} · name: ${esc((x.words || []).join(' ') || '—')}</span><br>
       <span class="dim">artwork: ${esc((x.art || []).join(' | ') || '—')}${x.chk ? ' · ' + esc(x.chk) : ''}</span><br>
       <span class="dim">offered: ${esc((x.shown || []).join(' | ') || '—')}</span></div></div>`).join('');
@@ -1312,6 +1312,7 @@ if (typeof document !== 'undefined') {
   async function readPicture(full, manual) {
     let res = null;
     try { res = await readFrame(true); } catch (e) { console.warn(e); }
+    if (rec && rec.tRead == null) rec.tRead = Date.now() - rec.t;
     if (!scanning) return true;
     if (res && !rec.num) rec.num = res.slab ? 'slab ' + [res.slab.grader, res.slab.grade].filter(Boolean).join(' ') : (res.ni.total ? `${res.ni.num}/${res.ni.total}` : res.ni.num);
     if (res && (await (res.slab ? handleSlab(res, true) : handleRead(res, manual ? true : 'snap')))) return true;
@@ -1650,7 +1651,9 @@ if (typeof document !== 'undefined') {
     let cards, words = [];
     try {
       if (!ni.total) { words = await readName(r); if (!words.length) { camStatus('Reading the card…', `#${label} — reading the name`); tried.delete(label); return; } }
+      const tl = Date.now();
       cards = narrowBySet(await lookup(ni, words, scanLang()), ni.setCodes);
+      if (rec) rec.tLook = Date.now() - tl;
       if (cards.length > 1 && !words.length) { words = await readName(r); cards = matchName(cards, words); }
     } catch (e) {
       camStatus('Can’t reach the price services', 'Check your internet connection', false);
@@ -3062,8 +3065,10 @@ if (typeof document !== 'undefined') {
   });
   // Warm up the text reader when the phone is idle, well after the first screen has settled (it's heavy and can make the page stutter).
   window.addEventListener('load', () => {
-    const warm = () => { getWorker().catch(() => {}); tcgdexSets().catch(() => {}); };
-    setTimeout(() => (window.requestIdleCallback ? window.requestIdleCallback(warm, { timeout: 8000 }) : warm()), 4000);
+    // The artwork index too (about 1 MB plus the index, saved on the phone after the first time), so the first scan has it.
+    const slow = navigator.connection && (navigator.connection.saveData || /2g/.test(navigator.connection.effectiveType || ''));
+    const warm = () => { getWorker().catch(() => {}); tcgdexSets().catch(() => {}); if (!slow) loadArt(); };
+    setTimeout(() => (window.requestIdleCallback ? window.requestIdleCallback(warm, { timeout: 5000 }) : warm()), 2500);
   });
 
   // Version line in Settings. If a newer version has already downloaded (its saved copy has a newer name), say so.
