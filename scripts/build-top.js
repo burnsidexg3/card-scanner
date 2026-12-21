@@ -10,6 +10,7 @@
 const fs = require('fs'), path = require('path');
 const A = require('../app.js');
 const { ptcgIdsFor, normName } = require('./set-ids.js');
+const { mergeSubsets } = require('./top-merge.js');
 const TCGDEX = 'https://api.tcgdex.net/v2/en';
 const OUT = path.join(__dirname, '..', 'data');
 const KEEP = 12;   // cards kept per region
@@ -112,6 +113,7 @@ function borrowImage(c, set) {
     } catch (e) { console.warn('Exchange rate lookup failed:', u, e.message); }
   }
   sets.sort((a, b) => (b.releaseDate || '').localeCompare(a.releaseDate || '') || a.name.localeCompare(b.name));
+  console.log('Top 10 merged:', mergeSubsets(sets).join(', ') || 'none');   // Classic Collections join their main set's Top 10
   fs.writeFileSync(path.join(OUT, 'sets.json'), JSON.stringify({ updated: new Date().toISOString(), sets }));
   console.log(`Done. ${sets.length} sets listed.${failed.length ? ' Failed: ' + failed.join(', ') : ''}`);
 })().catch(e => { console.error(e); process.exit(1); });

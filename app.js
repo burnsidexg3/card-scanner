@@ -3,7 +3,7 @@
    Price source: TCGdex (free, no key), with pokemontcg.io as an extra until it shuts down. Everything runs in the browser. */
 
 // The app's version, shown at the bottom of Settings. Keep it equal to VERSION in sw.js (a test checks).
-const APP_VERSION = 'v56';
+const APP_VERSION = 'v57';
 const PTCG = 'https://api.pokemontcg.io/v2';
 const TCGDEX = 'https://api.tcgdex.net/v2/en';
 const PTCG_END = Date.UTC(2027, 2, 1);   // pokemontcg.io stops answering then (it moved to the paid Scrydex)
@@ -340,6 +340,11 @@ function histSvg(pts, { w = 320, h = 120, cur = 'USD' } = {}) {
 function borrowedArt(meta, tcgdexId) {
   const e = meta && Array.isArray(meta.cards) && meta.cards.find(x => x[4] === tcgdexId && !String(x[0]).startsWith('tcgdex:'));
   return e ? { image: `https://images.scrydex.com/pokemon/${encodeURIComponent(e[0])}/large`, thumb: `https://images.scrydex.com/pokemon/${encodeURIComponent(e[0])}/small` } : null;
+}
+// The TCGdex card id behind a TCGdex picture URL: https://assets.tcgdex.net/en/me/30th/R/high.webp → "30th-R".
+function tcgdexIdFromImage(src) {
+  const m = /^https:\/\/assets\.tcgdex\.net\/en\/[^/]+\/([^/]+)\/([^/]+)\/(?:low|high)\.(?:webp|png|jpg)$/.exec(String(src || ''));
+  return m ? decodeURIComponent(m[1]) + '-' + decodeURIComponent(m[2]) : null;
 }
 // Card-shaped stand-in (an SVG data URL) with the card's name, for when no picture exists anywhere.
 function cardPlaceholder(name, sub = '') {
@@ -796,7 +801,7 @@ function warpQuad(p, w, h, q, dw, dh) {
 }
 
 if (typeof module !== 'undefined') {
-  module.exports = { APP_VERSION, borrowedArt, cardPlaceholder, HIST_DAILY, histPrices, histAdd, histSeries, histChange, histSvg, byCardNumber, amazonUrl, careQuery, tcgdexSetId, ownedBySet, ownsCard, ebayUrl, priceCheck, printingHelp, scoreArt, artConfirm, artKey, artPlaces, ART_CONFIRM_N, findQuad, warpQuad, fitLine, ART_W, ART_H, ART_DIM, describeCard, artIndex, matchArt, editDistance, nameScore, rankByName, imageAlternates, preferredImage, splitQuery,  topPrice, topCards, cleanDigits, parseNumber, numberVariants, bareNumber, nameWords, variantName, fromTcgdex, fromPtcg,
+  module.exports = { APP_VERSION, borrowedArt, tcgdexIdFromImage, cardPlaceholder, HIST_DAILY, histPrices, histAdd, histSeries, histChange, histSvg, byCardNumber, amazonUrl, careQuery, tcgdexSetId, ownedBySet, ownsCard, ebayUrl, priceCheck, printingHelp, scoreArt, artConfirm, artKey, artPlaces, ART_CONFIRM_N, findQuad, warpQuad, fitLine, ART_W, ART_H, ART_DIM, describeCard, artIndex, matchArt, editDistance, nameScore, rankByName, imageAlternates, preferredImage, splitQuery,  topPrice, topCards, cleanDigits, parseNumber, numberVariants, bareNumber, nameWords, variantName, fromTcgdex, fromPtcg,
     mergeCards, priceDate, matchNumber, matchName, ptcgQuery, cardKey, regionFromLangs, cmList, AFFILIATE, affiliateOn, affiliateUrl, tcgplayerUrl, condValue, unitValue, qtyOf, condOf, toCsv,
     parseSetCodes, narrowBySet, adaptiveBinarize, sharpness, tallyVote, parseSlabLabel, narrowBySetName };
 }
@@ -2187,7 +2192,15 @@ if (typeof document !== 'undefined') {
     const next = [el.dataset.orig, ...imageAlternates(el.getAttribute('src')), ...imageAlternates(el.dataset.orig)].filter(u => u && !tried.includes(u))[0];
     el.dataset.tried = tried.join('|');
     if (next) { el.src = next; return; }
-    if (el.dataset.orig !== undefined) { const ph = document.createElement('span'); ph.className = 'ph'; ph.setAttribute('aria-hidden', 'true'); el.replaceWith(ph); }
+    const giveUp = () => { if (el.dataset.orig !== undefined) { const ph = document.createElement('span'); ph.className = 'ph'; ph.setAttribute('aria-hidden', 'true'); el.replaceWith(ph); } };
+    // TCGdex lists a picture it doesn't have yet (common for new sets): use the same card's picture from the artwork index.
+    const id = !el.dataset.borrowed && [el.dataset.orig, ...tried].map(tcgdexIdFromImage).find(Boolean);
+    if (id) {
+      el.dataset.borrowed = '1';
+      artMeta().then(meta => { const pic = borrowedArt(meta, id); if (pic && el.isConnected) el.src = /\/low\./.test(tried[0] || '') ? pic.thumb : pic.image; else giveUp(); }).catch(giveUp);
+      return;
+    }
+    giveUp();
   }, true);
   let cFilter = 'all', cSort = 'value';
   const SORTS = { value: 'Value ↓', recent: 'Recent', name: 'A–Z' };
@@ -2914,13 +2927,14 @@ if (typeof document !== 'undefined') {
     if (setOptions.length) return;
     sel.disabled = true; sel.innerHTML = '<option value="">Loading sets…</option>';
     try {
-      const sets = (await allSets()).slice().sort((x, y) => (y.releaseDate || '').localeCompare(x.releaseDate || ''));
+      // A Classic Collection (topIn) is ranked inside its main set's Top 10, so it isn't listed on its own here.
+      const sets = (await allSets()).filter(st => !st.topIn).sort((x, y) => (y.releaseDate || '').localeCompare(x.releaseDate || ''));
       if (!sets.length) throw new Error('empty');
       setOptions.push(...sets);
       const bySeries = new Map();
       sets.forEach((st, i) => { const k = st.series || 'Other'; if (!bySeries.has(k)) bySeries.set(k, []); bySeries.get(k).push([st, i]); });
       sel.innerHTML = '<option value="">Choose a set…</option>' + [...bySeries].map(([k, list]) =>
-        `<optgroup label="${esc(k)}">${list.map(([st, i]) => `<option value="${i}">${esc(st.name)}${st.releaseDate ? ' (' + esc(st.releaseDate.slice(0, 4)) + ')' : ''}</option>`).join('')}</optgroup>`).join('');
+        `<optgroup label="${esc(k)}">${list.map(([st, i]) => `<option value="${i}">${esc(st.name)}${st.topWith ? ' + Classic Collection' : ''}${st.releaseDate ? ' (' + esc(st.releaseDate.slice(0, 4)) + ')' : ''}</option>`).join('')}</optgroup>`).join('');
       sel.disabled = false;
       if (/loading|couldn/i.test(msg.textContent)) msg.textContent = '';
     } catch (err) {
@@ -2938,7 +2952,7 @@ if (typeof document !== 'undefined') {
       const r = await setTop(st, () => { if (mine === setToken) out.innerHTML = spinner(`Loading ${esc(st.name)} live — this can take a few seconds…`); });
       if (mine !== setToken) return;
       if (!r.cards.length) { out.innerHTML = ''; msg.textContent = `No prices have been published for ${st.name} yet — try again in a few days.`; return; }
-      topSet = { name: st.name, cards: r.cards, updated: r.updated }; renderTop();
+      topSet = { name: st.name + (st.topWith ? ' + Classic Collection' : ''), cards: r.cards, updated: r.updated }; renderTop();
     } catch (err) { if (mine === setToken) { out.innerHTML = ''; msg.textContent = 'Couldn’t load that set (the price service may be busy). Pick it again in a moment.'; } }
   }
   $('#qSet').addEventListener('change', () => {

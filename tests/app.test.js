@@ -663,3 +663,27 @@ test('cards without a TCGdex picture borrow the artwork index one, else get a st
   assert.match(ph, /^data:image\/svg\+xml/);
   assert.match(decodeURIComponent(ph), /Charizard &lt;ex&gt;/);
 });
+
+test('pictures: a TCGdex picture URL gives its card id (for borrowing art when TCGdex has none)', () => {
+  const A = require('../app.js');
+  assert.equal(A.tcgdexIdFromImage('https://assets.tcgdex.net/en/me/30th/R/high.webp'), '30th-R');
+  assert.equal(A.tcgdexIdFromImage('https://assets.tcgdex.net/en/me/30th-c/026/low.png'), '30th-c-026');
+  assert.equal(A.tcgdexIdFromImage('https://images.scrydex.com/pokemon/me55-R/small'), null);
+});
+
+test('Top 10: a Classic Collection is ranked inside its main set', () => {
+  const fs = require('fs'), os = require('os'), path = require('path');
+  const { mergeSubsets, subsetParent } = require('../scripts/top-merge.js');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'top-')); fs.mkdirSync(path.join(dir, 'top'));
+  const card = id => ({ name: id, refs: [{ src: 'tcgdex', id }] });
+  fs.writeFileSync(path.join(dir, 'top', 'x.json'), JSON.stringify({ id: 'x', count: 100, cards: [card('x-1'), card('x-2')] }));
+  fs.writeFileSync(path.join(dir, 'top', 'x-c.json'), JSON.stringify({ id: 'x-c', count: 30, cards: [card('x-c-1')] }));
+  const sets = [{ id: 'x', name: 'X', releaseDate: '2026-09-16' }, { id: 'x-c', name: 'X Classic Collection', releaseDate: '2026-09-16' }, { id: 'yc', name: 'Y', releaseDate: '2020-01-01' }];
+  assert.equal(subsetParent(sets[2], new Map(sets.map(s => [s.id, s]))), null);
+  assert.deepEqual(mergeSubsets(sets, dir), ['x-c → x']);
+  mergeSubsets(sets, dir);   // running twice changes nothing
+  const main = JSON.parse(fs.readFileSync(path.join(dir, 'top', 'x.json'), 'utf8'));
+  assert.deepEqual(main.cards.map(c => c.refs[0].id), ['x-1', 'x-2', 'x-c-1']);
+  assert.equal(main.count, 130);
+  assert.equal(sets[1].topIn, 'x'); assert.deepEqual(sets[0].topWith, ['X Classic Collection']);
+});
