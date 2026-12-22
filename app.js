@@ -3,7 +3,7 @@
    Price source: TCGdex (free, no key), with pokemontcg.io as an extra until it shuts down. Everything runs in the browser. */
 
 // The app's version, shown at the bottom of Settings. Keep it equal to VERSION in sw.js (a test checks).
-const APP_VERSION = 'v62';
+const APP_VERSION = 'v63';
 const PTCG = 'https://api.pokemontcg.io/v2';
 const TCGDEX = 'https://api.tcgdex.net/v2/en';
 const PTCG_END = Date.UTC(2027, 2, 1);   // pokemontcg.io stops answering then (it moved to the paid Scrydex)
@@ -1124,7 +1124,7 @@ if (typeof document !== 'undefined') {
     if (!stream) return;
     tcgdexSets().catch(() => {});
     camStatus('Fit the card inside the box', 'Checking for the card number…');
-    scanning = true; votes = []; forceRead = false; bestSharp = 0; blurSkips = 0; good = null; goodMiss = 0; slabSeen = false; startedAt = Date.now(); tried.clear(); steadyN = 0; nearlyN = 0; prevLook = null;
+    scanning = true; votes = []; forceRead = false; bestSharp = 0; blurSkips = 0; good = null; goodMiss = 0; slabSeen = false; startedAt = Date.now(); liveBest = null; tried.clear(); steadyN = 0; nearlyN = 0; prevLook = null;
     loop();
   }
 
@@ -1219,7 +1219,7 @@ if (typeof document !== 'undefined') {
     prevLook = g;
     return { edges, diff, sharp: sharpness(g, LK_W, LK_H), glare: glare / cnt, lum: lum / cnt, busy: bn ? busy / bn : 0 };
   }
-  let probeAt = 0, probeMs = 0;
+  let probeAt = 0, probeMs = 0, liveBest = null;   // liveBest: best live artwork match while waiting (scan log)
   async function loop() {
     if (!scanning) return;
     try {
@@ -1293,8 +1293,19 @@ if (typeof document !== 'undefined') {
       <div class="logtxt"><b>${esc(x.method || 'nothing')}</b> · ${esc(x.out || 'no answer yet')} · ${((x.ms || 0) / 1000).toFixed(1)}s${x.tInstant != null ? ` (shown at ${(x.tInstant / 1000).toFixed(1)}s)` : ''}${x.tRead != null ? ` (read ${(x.tRead / 1000).toFixed(1)}s${x.tLook != null ? `, lookup ${(x.tLook / 1000).toFixed(1)}s` : ''})` : ''}<br>
       <span class="dim">${x.deskew ? 'straightened' : 'not straightened'} · number: ${esc(x.num || '—')} · name: ${esc((x.words || []).join(' ') || '—')}</span><br>
       <span class="dim">artwork: ${esc((x.art || []).join(' | ') || '—')}${x.chk ? ' · ' + esc(x.chk) : ''}</span><br>
-      <span class="dim">offered: ${esc((x.shown || []).join(' | ') || '—')}</span></div></div>`).join('');
+      <span class="dim">offered: ${esc((x.shown || []).join(' | ') || '—')}</span>${x.tWait != null ? `<br><span class="dim">waited ${(x.tWait / 1000).toFixed(1)}s before the picture · best live artwork: ${esc(x.live || '—')}${x.probeMs ? ' · art check ' + x.probeMs + 'ms' : ''}</span>` : ''}</div></div>`).join('');
   }
+  // Plain-text copy of the log (no pictures), to paste into a message when something is slow or wrong.
+  const logText = () => [`Cardside ${APP_VERSION} · ${navigator.userAgent}`, ...scanLog.map(x => [
+    new Date(x.t).toLocaleString(), x.method || 'nothing', x.out || '', `total ${((x.ms || 0) / 1000).toFixed(1)}s`,
+    x.tWait != null ? `waited ${(x.tWait / 1000).toFixed(1)}s` : '', x.tInstant != null ? `shown ${(x.tInstant / 1000).toFixed(1)}s` : '',
+    x.tRead != null ? `read ${(x.tRead / 1000).toFixed(1)}s` : '', x.tLook != null ? `lookup ${(x.tLook / 1000).toFixed(1)}s` : '',
+    x.live ? `live art ${x.live}` : '', x.probeMs ? `art check ${x.probeMs}ms` : '',
+    `number ${x.num || '—'}`, `art ${(x.art || []).join(' | ') || '—'}`, x.chk || '', x.deskew ? 'straightened' : ''].filter(Boolean).join(' · '))].join('\n');
+  $('#copyLog') && $('#copyLog').addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText(logText()); toast('Scan log copied — paste it into a message'); }
+    catch (e) { toast('Couldn’t copy on this phone'); }
+  });
   $('#clearLog') && $('#clearLog').addEventListener('click', () => { scanLog = []; saveLog(); renderLog(); });
 
   // Pull the card flat: find its four corners in the snapshot and stretch them to an upright rectangle (null if the edges can't be found).
@@ -1342,7 +1353,7 @@ if (typeof document !== 'undefined') {
     try { flat = r0 ? deskewSnap(orig, r0) : null; } catch (e) { console.warn(e); }
     if (!art && !manual) loadArt();
     snapShow = orig;
-    rec = { t: t0, deskew: !!flat, th: r0 ? thumb(orig, Math.max(0, r0.x), Math.max(0, r0.y), r0.w, r0.h, 110) : '', fl: flat ? thumb(flat.canvas, 0, 0, flat.canvas.width, flat.canvas.height, 110) : '' };
+    rec = { t: t0, tWait: startedAt ? t0 - startedAt : null, live: liveBest ? `${liveBest.name} ${liveBest.score.toFixed(2)} (gap ${liveBest.gap.toFixed(2)})` : '', probeMs, deskew: !!flat, th: r0 ? thumb(orig, Math.max(0, r0.x), Math.max(0, r0.y), r0.w, r0.h, 110) : '', fl: flat ? thumb(flat.canvas, 0, 0, flat.canvas.width, flat.canvas.height, 110) : '' };
     scanLog.unshift(rec); lastRec = rec;
     let ok = false;
     try {
@@ -1367,17 +1378,21 @@ if (typeof document !== 'undefined') {
   // qualify), fetch just that card and show it; meanwhile read the number. If the number agrees the match is confirmed;
   // if it points to another card, the result switches to that card. On its own the picture is right ~92% of the time.
   const INSTANT_MIN = 0.72, INSTANT_GAP = 0.06;
-  function instantPick(crops = LOOSE_CROPS) {
+  function artTop(crops) {
     if (!art) return null;
-    const lang = scanLang(); if (lang && lang !== 'en') return null;
     const r = guideInVideo(); if (!r) return null;
     const top = matchArt(art.idx, describeFrame(r, crops), 6);
     if (!top.length) return null;
     const e = art.meta.cards[top[0].i];
-    if (!e || !e[4] || top[0].score < INSTANT_MIN) return null;
-    const rival = top.slice(1).find(x => { const o = art.meta.cards[x.i]; return o && o[4] !== e[4]; });
-    if (rival && top[0].score - rival.score < INSTANT_GAP) return null;
-    return { e, score: top[0].score };
+    const rival = top.slice(1).find(x => { const o = art.meta.cards[x.i]; return o && o[4] !== (e && e[4]); });
+    return { e, score: top[0].score, gap: rival ? top[0].score - rival.score : 1 };
+  }
+  function instantPick(crops = LOOSE_CROPS) {
+    const lang = scanLang(); if (lang && lang !== 'en') return null;
+    const t = artTop(crops);
+    if (t && (!liveBest || t.score > liveBest.score)) liveBest = { name: t.e ? t.e[1] : '?', score: t.score, gap: t.gap };   // for the scan log
+    if (!t || !t.e || !t.e[4] || t.score < INSTANT_MIN || t.gap < INSTANT_GAP) return null;
+    return { e: t.e, score: t.score };
   }
   async function instantGuess() {
     let pick = null;
@@ -1839,6 +1854,7 @@ if (typeof document !== 'undefined') {
     foundCard = null; camMode(false); $('#freeze').hidden = true; $('#camPicker').innerHTML = ''; $('#camera').classList.remove('picking');
     $('#camType').hidden = false; $('#camShot').hidden = false;
     setGuide('searching'); setSteps(0); camStatus('Fit the card inside the box', 'Looking for the card number…');
+    liveBest = null;
     if (stream) { scanning = true; votes = []; artVotes = []; forceRead = false; startedAt = Date.now(); nameTryAt = Date.now(); steadyN = 0; nearlyN = 0; prevLook = null; coolUntil = Date.now() + 600; loadArt(); loop(); }
   }
 

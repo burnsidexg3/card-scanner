@@ -1,7 +1,7 @@
 'use strict';
 /* Offline support: keep the app itself and the text-reader files so the page opens without a connection.
    Price lookups always go to the network (stale prices would be misleading), so they are never cached. */
-const VERSION = 'v62';
+const VERSION = 'v63';
 const SHELL = `card-scanner-shell-${VERSION}`;
 const LIBS = `card-scanner-libs-${VERSION}`;
 // The text reader's files keep their own saved copy across app updates (several MB); change this with vendor/tesseract/VERSION.
