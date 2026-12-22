@@ -3,7 +3,7 @@
    Price source: TCGdex (free, no key), with pokemontcg.io as an extra until it shuts down. Everything runs in the browser. */
 
 // The app's version, shown at the bottom of Settings. Keep it equal to VERSION in sw.js (a test checks).
-const APP_VERSION = 'v58';
+const APP_VERSION = 'v59';
 const PTCG = 'https://api.pokemontcg.io/v2';
 const TCGDEX = 'https://api.tcgdex.net/v2/en';
 const PTCG_END = Date.UTC(2027, 2, 1);   // pokemontcg.io stops answering then (it moved to the paid Scrydex)
@@ -1279,7 +1279,7 @@ if (typeof document !== 'undefined') {
     $('#scanLogEmpty').hidden = scanLog.length > 0;
     box.innerHTML = scanLog.map(x => `<div class="logrow">
       <div class="logimgs">${x.th ? `<img src="${esc(x.th)}" alt="">` : ''}${x.fl ? `<img src="${esc(x.fl)}" alt="">` : ''}</div>
-      <div class="logtxt"><b>${esc(x.method || 'nothing')}</b> · ${esc(x.out || 'no answer yet')} · ${((x.ms || 0) / 1000).toFixed(1)}s${x.tRead != null ? ` (read ${(x.tRead / 1000).toFixed(1)}s${x.tLook != null ? `, lookup ${(x.tLook / 1000).toFixed(1)}s` : ''})` : ''}<br>
+      <div class="logtxt"><b>${esc(x.method || 'nothing')}</b> · ${esc(x.out || 'no answer yet')} · ${((x.ms || 0) / 1000).toFixed(1)}s${x.tInstant != null ? ` (shown at ${(x.tInstant / 1000).toFixed(1)}s)` : ''}${x.tRead != null ? ` (read ${(x.tRead / 1000).toFixed(1)}s${x.tLook != null ? `, lookup ${(x.tLook / 1000).toFixed(1)}s` : ''})` : ''}<br>
       <span class="dim">${x.deskew ? 'straightened' : 'not straightened'} · number: ${esc(x.num || '—')} · name: ${esc((x.words || []).join(' ') || '—')}</span><br>
       <span class="dim">artwork: ${esc((x.art || []).join(' | ') || '—')}${x.chk ? ' · ' + esc(x.chk) : ''}</span><br>
       <span class="dim">offered: ${esc((x.shown || []).join(' | ') || '—')}</span></div></div>`).join('');
@@ -1329,6 +1329,7 @@ if (typeof document !== 'undefined') {
     const r0 = guideInVideo();
     let flat = null;
     try { flat = r0 ? deskewSnap(orig, r0) : null; } catch (e) { console.warn(e); }
+    if (!art && !manual) loadArt();
     snapShow = orig;
     rec = { t: t0, deskew: !!flat, th: r0 ? thumb(orig, Math.max(0, r0.x), Math.max(0, r0.y), r0.w, r0.h, 110) : '', fl: flat ? thumb(flat.canvas, 0, 0, flat.canvas.width, flat.canvas.height, 110) : '' };
     scanLog.unshift(rec); lastRec = rec;
@@ -1336,8 +1337,10 @@ if (typeof document !== 'undefined') {
     try {
       freezeFrame(); setGuide('snapped'); setSteps(1);
       camStatus('Got it — reading…', flat ? 'Card straightened' : 'Snapshot taken');
+      // Instant guess: when the artwork clearly matches one card, show it straight away and check the number behind it.
+      if (!manual) { if (flat) { snapEl = flat.canvas; flatR = flat.rect; } else snapEl = orig; ok = await instantGuess(); }
       // straightened card first; if that finds nothing, the plain snapshot (straightening re-samples the picture, which can soften it)
-      if (flat) { snapEl = flat.canvas; flatR = flat.rect; ok = await readPicture(true, manual); }
+      if (!ok && flat && scanning) { snapEl = flat.canvas; flatR = flat.rect; ok = await readPicture(true, manual); }
       if (!ok && scanning) { snapEl = orig; flatR = null; if (flat) camStatus('Trying the original picture…', ''); ok = await readPicture(!flat, manual); }
     } finally {
       snapEl = null; flatR = null; snapShow = null;
@@ -1347,6 +1350,59 @@ if (typeof document !== 'undefined') {
     $('#freeze').hidden = true; setGuide('searching'); setSteps(0); prevLook = null; steadyN = 0; nearlyN = 0; coolUntil = Date.now() + 1500;
     camStatus('Couldn’t read that one', 'Keep going — it also reads the live picture');
   }
+  // ---- Instant guess from the picture ----
+  // The artwork match takes milliseconds, the number takes a reading plus an internet lookup. When the snapshot's artwork
+  // clearly matches one card (a strong score, and well ahead of every other card: reprints share artwork, so they never
+  // qualify), fetch just that card and show it; meanwhile read the number. If the number agrees the match is confirmed;
+  // if it points to another card, the result switches to that card. On its own the picture is right ~92% of the time.
+  const INSTANT_MIN = 0.72, INSTANT_GAP = 0.06;
+  function instantPick() {
+    if (!art) return null;
+    const lang = scanLang(); if (lang && lang !== 'en') return null;
+    const r = guideInVideo(); if (!r) return null;
+    const top = matchArt(art.idx, describeFrame(r), 6);
+    if (!top.length) return null;
+    const e = art.meta.cards[top[0].i];
+    if (!e || !e[4] || top[0].score < INSTANT_MIN) return null;
+    const rival = top.slice(1).find(x => { const o = art.meta.cards[x.i]; return o && o[4] !== e[4]; });
+    if (rival && top[0].score - rival.score < INSTANT_GAP) return null;
+    return { e, score: top[0].score };
+  }
+  async function instantGuess() {
+    let pick = null;
+    try { pick = instantPick(); } catch (e) { console.warn(e); }
+    if (!pick) return false;
+    const t = Date.now();
+    camStatus('Matching the artwork…', pick.e[1]);
+    const cardP = getJSON(`${TCGDEX}/cards/${encodeURIComponent(pick.e[4])}`, 6000).then(x => x && fromTcgdex(x)).catch(() => null);
+    const numP = readFrame(true).catch(() => null);   // the number, read at the same time (the reader works in the background)
+    const card = await cardP;
+    if (!card || !scanning) return false;
+    if (rec) { rec.art = [`${pick.e[1]} ${pick.score.toFixed(2)}`]; rec.tInstant = Date.now() - rec.t; }
+    await present([card], 'the artwork', 'Instant match from the picture — checking the number…');
+    const shown = foundCard;
+    const res = await numP;
+    if (rec) rec.tRead = Date.now() - rec.t;
+    const still = () => stream && !scanning && foundCard === shown;   // nobody has moved on yet
+    const ni = res && res.ni && res.ni.num ? res.ni : null;
+    if (rec && ni) rec.num = ni.total ? `${ni.num}/${ni.total}` : ni.num;
+    if (!ni || bareNumber(ni.num) === bareNumber(card.number)) {
+      if (rec) { rec.chk = ni ? 'number agrees' : 'number not read'; rec.method = 'Instant picture match'; }
+      if (still()) $('#fHow').textContent = ni ? 'Matched by picture and number' : 'Matched by picture';
+      return true;
+    }
+    // The number points elsewhere: look it up, and switch to that card if it's a real one.
+    let cards = [];
+    try { cards = narrowBySet(await lookup(ni, [], scanLang()), ni.setCodes); } catch (e) {}
+    if (rec) { rec.chk = cards.length ? 'number disagrees — corrected' : 'number disagrees — not found, kept picture'; }
+    if (cards.length && still()) {
+      const same = c => String(c.name).toLowerCase() === String(card.name).toLowerCase();   // same Pokémon, other printing: prefer those
+      const best = cards.some(same) ? cards.filter(same) : cards;
+      await present(best.slice(0, 6), `number ${ni.num}`, 'Corrected by the card number');
+    }
+    return true;
+  }
+
   // Reading the live picture frame by frame (with voting), as before the snapshots: it works whether or not the card edges are found.
   async function liveStep() {
     const r = await readFrame(false);
