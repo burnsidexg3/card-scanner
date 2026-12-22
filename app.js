@@ -3,7 +3,7 @@
    Price source: TCGdex (free, no key), with pokemontcg.io as an extra until it shuts down. Everything runs in the browser. */
 
 // The app's version, shown at the bottom of Settings. Keep it equal to VERSION in sw.js (a test checks).
-const APP_VERSION = 'v60';
+const APP_VERSION = 'v61';
 const PTCG = 'https://api.pokemontcg.io/v2';
 const TCGDEX = 'https://api.tcgdex.net/v2/en';
 const PTCG_END = Date.UTC(2027, 2, 1);   // pokemontcg.io stops answering then (it moved to the paid Scrydex)
@@ -1057,7 +1057,7 @@ if (typeof document !== 'undefined') {
   ];
   const NUM_CHARS = '0123456789/ABCDEFGHIJKLMNOPQRSTUVWXYZ';
 
-  function setGuide(state) { $('#guide').className = 'guide ' + state; }
+  function setGuide(state) { $('#guide').className = 'guide ' + state + (cardBox ? ' track' : ' nocard'); }
   // Scan progress: 0 = looking for the number, 1 = number read, 2 = matching/pricing, 3 = done.
   function setSteps(n) {
     document.querySelectorAll('#camSteps li').forEach(li => {
@@ -1123,7 +1123,7 @@ if (typeof document !== 'undefined') {
     try { await getWorker(); } catch (e) { camStatus('Couldn’t load the text reader.', e.message || '', false); return; }
     if (!stream) return;
     tcgdexSets().catch(() => {});
-    camStatus('Fit the card inside the box', 'Checking for the card number…');
+    camStatus('Point the camera at a card', 'Checking for the card number…');
     scanning = true; votes = []; forceRead = false; bestSharp = 0; blurSkips = 0; good = null; goodMiss = 0; slabSeen = false; startedAt = Date.now(); tried.clear(); steadyN = 0; nearlyN = 0; prevLook = null;
     loop();
   }
@@ -1226,6 +1226,7 @@ if (typeof document !== 'undefined') {
       if (forceRead) { forceRead = false; await analyseSnap(true); }
       else if (Date.now() < coolUntil) await liveStep();
       else {
+        trackCard();
         const lk = lookAtGuide();
         if (lk) {
           bestSharp = Math.max(lk.sharp, bestSharp * 0.98);
@@ -1236,8 +1237,8 @@ if (typeof document !== 'undefined') {
           // Glare tip only once a card has sat in the box unread for 3 s: white trainer cards and bright borders read as
           // "blown out" too, and those read fine, so an early tip would be wrong.
           if (weak.length === 4) cardSeenAt = 0; else if (!cardSeenAt) cardSeenAt = Date.now();
-          const light = binder.on && binder.needEmpty ? 'Added — take it away and put the next card in the box'
-            : keptCard ? (binder.on ? 'Skipped — put the next card in the box' : 'Saved to recent scans — put the next card in the box')
+          const light = binder.on && binder.needEmpty ? 'Added — take it away and show the next card'
+            : keptCard ? (binder.on ? 'Skipped — show the next card' : 'Saved to recent scans — show the next card')
             : lk.glare > 0.12 && cardSeenAt && Date.now() - Math.max(cardSeenAt, startedAt) > 3000 ? 'Glare on the card — tilt it a little'
             : lk.lum < 45 ? ($('#torch').hidden ? 'Too dark — find more light' : 'Too dark — tap the light button') : '';
           // No need to line the card up exactly: a few times a second, while something sits in the box fairly still and sharp,
@@ -1256,14 +1257,14 @@ if (typeof document !== 'undefined') {
           else if (weak.length) {
             steadyN = 0; setGuide('searching');
             if (weak.length === 4) { binder.needEmpty = false; keptCard = null; }   // the last card was taken away
-            const none = weak.length === 4, tip = none ? 'Put a card in the box' : art ? 'Hold it still — it doesn’t have to fit the box exactly' : `Line up the ${weak.join(' and ')} edge${weak.length > 1 ? 's' : ''} of the card with the box`;
+            const none = weak.length === 4, tip = none ? 'Point the camera at a card' : art ? 'Hold it still' : `Line up the ${weak.join(' and ')} edge${weak.length > 1 ? 's' : ''} of the card with the box`;
             // A busy surface is the usual reason an edge won't show: after a few seconds, suggest a plain one.
             const busyTip = !none && busyAvg > BUSY_T && Date.now() - startedAt > 4000 ? 'Busy background — a plain, dark surface works best' : '';
-            camStatus(none ? 'Line up the card' : 'Almost — fit the card to the box', !none && (light || busyTip) || tip);
+            camStatus(none ? 'Point the camera at a card' : 'Hold the card still', !none && (light || busyTip) || tip);
             await liveStep();
-          } else if (!still || !sharp) { steadyN = 0; setGuide('reading'); camStatus(still ? 'Focusing…' : 'Lined up — hold it a moment', light || 'Taking a picture when it’s steady and sharp'); await liveStep(); }
+          } else if (!still || !sharp) { steadyN = 0; setGuide('reading'); camStatus(still ? 'Focusing…' : 'Card found — hold it a moment', light || 'Taking a picture when it’s steady and sharp'); await liveStep(); }
           else if (++steadyN >= 2) { steadyN = 0; await analyseSnap(false); }
-          else { setGuide('reading'); camStatus('Lined up — hold it…', 'Taking a picture'); }
+          else { setGuide('reading'); camStatus('Card found — hold it…', 'Taking a picture'); }
         }
       }
     } catch (e) { console.warn(e); }
@@ -1427,10 +1428,87 @@ if (typeof document !== 'undefined') {
     if (snapEl && flatR) return flatR;   // reading a straightened card: the whole picture is the card
     const v = $('#video'), vw = v.videoWidth, vh = v.videoHeight;
     if (!vw || !vh) return null;
-    const c = v.getBoundingClientRect(), g = $('#guide').getBoundingClientRect();
+    if (cardBox && Date.now() - cardBox.at < 900) return cardBox;   // the card the camera found, wherever it is
+    const c = v.getBoundingClientRect(), g = $('#zone').getBoundingClientRect();
     const s = Math.max(c.width / vw, c.height / vh);
     const ox = (vw * s - c.width) / 2, oy = (vh * s - c.height) / 2;
     return { x: (g.left - c.left + ox) / s, y: (g.top - c.top + oy) / s, w: g.width / s, h: g.height / s };
+  }
+
+  // ---- Finding the card anywhere in the picture (no box to line up with) ----
+  // A few times a second: shrink the frame, take the background colour from the picture's outer ring, find the
+  // card-shaped area that stands out from it, then sharpen its corners with findQuad. cardBox (video pixels) then
+  // drives everything that used to use the box: the steadiness/edge check, the artwork check, the snapshot and the
+  // number reading. When no card stands out (busy background, card filling the screen), the invisible zone is used.
+  let cardBox = null, trackAt = 0, cardMiss = 0;
+  const TR_W = 108;
+  function findCardBox() {
+    const v = $('#video'), vw = v.videoWidth, vh = v.videoHeight;
+    if (!vw || !vh) return null;
+    const th = Math.round(TR_W * vh / vw), c = findCardBox.c || (findCardBox.c = document.createElement('canvas'));
+    c.width = TR_W; c.height = th;
+    const ctx = c.getContext('2d', { willReadFrequently: true });
+    ctx.drawImage(v, 0, 0, vw, vh, 0, 0, TR_W, th);
+    const p = ctx.getImageData(0, 0, TR_W, th).data;
+    // background: median colour of the outer ring
+    const ring = [[], [], []];
+    for (let x = 0; x < TR_W; x++) for (const y of [0, 1, th - 2, th - 1]) { const o = (y * TR_W + x) * 4; ring[0].push(p[o]); ring[1].push(p[o + 1]); ring[2].push(p[o + 2]); }
+    for (let y = 2; y < th - 2; y++) for (const x of [0, 1, TR_W - 2, TR_W - 1]) { const o = (y * TR_W + x) * 4; ring[0].push(p[o]); ring[1].push(p[o + 1]); ring[2].push(p[o + 2]); }
+    const med = a => { a.sort((m, n) => m - n); return a[a.length >> 1]; }, bg = ring.map(med);
+    // a busy background (the ring itself varies a lot) can't be told from a card
+    let spread = 0; for (let i = 0; i < ring[0].length; i += 3) spread += Math.abs(ring[0][i] - bg[0]) + Math.abs(ring[1][i] - bg[1]) + Math.abs(ring[2][i] - bg[2]);
+    if (spread / (ring[0].length / 3) > 70) return null;
+    const cols = new Uint16Array(TR_W), rows = new Uint16Array(th);
+    for (let y = 0; y < th; y++) for (let x = 0; x < TR_W; x++) {
+      const o = (y * TR_W + x) * 4;
+      if (Math.abs(p[o] - bg[0]) + Math.abs(p[o + 1] - bg[1]) + Math.abs(p[o + 2] - bg[2]) > 70) { cols[x]++; rows[y]++; }
+    }
+    const run = (a, min) => { let best = null, s0 = -1; for (let i = 0; i <= a.length; i++) { if (i < a.length && a[i] >= min) { if (s0 < 0) s0 = i; } else if (s0 >= 0) { if (!best || i - s0 > best[1] - best[0]) best = [s0, i]; s0 = -1; } } return best; };
+    const cx = run(cols, th * 0.18), cy = run(rows, TR_W * 0.14);
+    if (!cx || !cy) return null;
+    const k = vw / TR_W, box = { x: cx[0] * k, y: cy[0] * k, w: (cx[1] - cx[0]) * k, h: (cy[1] - cy[0]) * k };
+    const ar = box.w / box.h;
+    if (ar < 0.56 || ar > 0.9 || box.w < vw * 0.22 || box.w > vw * 0.98 || box.h > vh * 0.98) return null;   // not card-shaped
+    // sharpen the corners on a medium-size copy of the area
+    try {
+      const S = 360 / (1.25 * box.w), ww = 360, wh = Math.round(1.25 * box.h * S), ox = box.x - 0.125 * box.w, oy = box.y - 0.125 * box.h;
+      const w2 = findCardBox.w || (findCardBox.w = document.createElement('canvas')); w2.width = ww; w2.height = wh;
+      const c2 = w2.getContext('2d', { willReadFrequently: true }); c2.drawImage(v, ox, oy, 1.25 * box.w, 1.25 * box.h, 0, 0, ww, wh);
+      const q = findQuad(c2.getImageData(0, 0, ww, wh).data, ww, wh, { x: ww * 0.1, y: wh * 0.1, w: ww * 0.8, h: wh * 0.8 });
+      if (q) {
+        const xs = q.map(t => ox + t[0] / S), ys = q.map(t => oy + t[1] / S);
+        const b2 = { x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) };
+        if (b2.w / b2.h > 0.56 && b2.w / b2.h < 0.9) return b2;
+      }
+    } catch (e) {}
+    return box;
+  }
+  function trackCard() {
+    if (Date.now() - trackAt < 160) return;
+    trackAt = Date.now();
+    let b = null; try { b = findCardBox(); } catch (e) {}
+    if (b) {
+      cardMiss = 0;
+      // keep the area steady: small moves are smoothed, so the steadiness check doesn't see the box itself move
+      if (cardBox) {
+        const d = Math.abs(b.x - cardBox.x) + Math.abs(b.y - cardBox.y) + Math.abs(b.w - cardBox.w) + Math.abs(b.h - cardBox.h);
+        if (d < cardBox.w * 0.04) b = cardBox;
+        else if (d < cardBox.w * 0.25) b = { x: (b.x + cardBox.x) / 2, y: (b.y + cardBox.y) / 2, w: (b.w + cardBox.w) / 2, h: (b.h + cardBox.h) / 2 };
+      }
+      cardBox = { x: b.x, y: b.y, w: b.w, h: b.h, at: Date.now() };
+    } else if (cardBox && ++cardMiss > 3) cardBox = null;
+    else if (cardBox) cardBox.at = Date.now();
+    placeOutline();
+  }
+  // Put the outline over the card on screen (or hide it).
+  function placeOutline() {
+    const g = $('#guide');
+    if (!cardBox) { g.classList.add('nocard'); g.classList.remove('track'); g.style.left = g.style.top = g.style.width = g.style.height = ''; return; }
+    const v = $('#video'), vw = v.videoWidth, vh = v.videoHeight, c = v.getBoundingClientRect(), host = g.offsetParent ? g.offsetParent.getBoundingClientRect() : c;
+    const s = Math.max(c.width / vw, c.height / vh), ox = (vw * s - c.width) / 2, oy = (vh * s - c.height) / 2;
+    g.classList.remove('nocard'); g.classList.add('track');
+    g.style.left = (cardBox.x * s - ox + c.left - host.left) + 'px'; g.style.top = (cardBox.y * s - oy + c.top - host.top) + 'px';
+    g.style.width = cardBox.w * s + 'px'; g.style.height = cardBox.h * s + 'px';
   }
 
   // Crop part of the card (fractions of the guide box), enlarge, grayscale and clean up.
@@ -1731,7 +1809,7 @@ if (typeof document !== 'undefined') {
       return;
     }
     if (!scanning) return;
-    if (!cards.length) { setGuide('searching'); setSteps(0); camStatus('No match yet', `Read #${label} — keep the card steady in the box`); return; }
+    if (!cards.length) { setGuide('searching'); setSteps(0); camStatus('No match yet', `Read #${label} — hold the card steady`); return; }
 
     cards = artSort(cards);
     let how = force ? 'Matched' : 'Matched by number';
@@ -1787,11 +1865,11 @@ if (typeof document !== 'undefined') {
     else { lastRec = { t: Date.now(), live: true, th: thumb($('#freeze'), 0, 0, $('#freeze').width || 1, $('#freeze').height || 1, 110), fl: '', method: 'live · ' + how, shown, ms: Date.now() - startedAt }; scanLog.unshift(lastRec); saveLog(); }
     const lastIn = binder.items[0];
     if (binder.on && binder.needEmpty && cards.length === 1 && lastIn && sameRecent(lastIn.card, cards[0])) {   // stack: the card just added is still in the box
-      camStatus('Already added: ' + cards[0].name, 'Take it away and put the next card in the box', false);
+      camStatus('Already added: ' + cards[0].name, 'Take it away and show the next card', false);
       setTimeout(resumeScan, 800); return;
     }
     if (keptCard && cards.length === 1 && sameRecent(keptCard, cards[0])) {   // the card just kept or skipped is still in the box
-      camStatus((binder.on ? 'Skipped: ' : 'Already scanned: ') + cards[0].name, 'Take it away and put the next card in the box', false);
+      camStatus((binder.on ? 'Skipped: ' : 'Already scanned: ') + cards[0].name, 'Take it away and show the next card', false);
       setTimeout(resumeScan, 800); return;
     }
     setGuide('found'); $('#camType').hidden = true; $('#camShot').hidden = true;
@@ -1838,7 +1916,7 @@ if (typeof document !== 'undefined') {
   function resumeScan() {
     foundCard = null; camMode(false); $('#freeze').hidden = true; $('#camPicker').innerHTML = ''; $('#camera').classList.remove('picking');
     $('#camType').hidden = false; $('#camShot').hidden = false;
-    setGuide('searching'); setSteps(0); camStatus('Fit the card inside the box', 'Looking for the card number…');
+    setGuide('searching'); setSteps(0); camStatus('Point the camera at a card', 'Looking for the card number…');
     if (stream) { scanning = true; votes = []; artVotes = []; forceRead = false; startedAt = Date.now(); nameTryAt = Date.now(); steadyN = 0; nearlyN = 0; prevLook = null; coolUntil = Date.now() + 600; loadArt(); loop(); }
   }
 
@@ -2667,7 +2745,7 @@ if (typeof document !== 'undefined') {
     scanning = false; clearTimeout(loopTimer);
     const last = binder.items[0];
     if (binder.needEmpty && last && sameRecent(last.card, card)) {   // the card just added is still in the box
-      camStatus('Already added: ' + card.name, 'Take it away and put the next card in the box', false);
+      camStatus('Already added: ' + card.name, 'Take it away and show the next card', false);
       setTimeout(resumeScan, 800); return;
     }
     const p = priceFor(card, null);

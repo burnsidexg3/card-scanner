@@ -259,6 +259,11 @@ svg{flex:none}
 #camera video{opacity:0;transition:opacity .35s ease;transform:translateZ(0);backface-visibility:hidden}
 #camera video.live{opacity:1}
 .guide{position:absolute;left:50%;top:40%;transform:translate(-50%,-50%);width:min(66vw,calc(48vh * 63 / 88));aspect-ratio:63/88;border-radius:22px;box-shadow:0 0 0 200vmax rgba(0,0,0,.45)}
+/* No box to line up with: #zone (invisible) is where to look when no card has been spotted; #guide outlines the card
+   the camera found (moved by trackCard in app.js) and is hidden until then. */
+.guide.zone{visibility:hidden;pointer-events:none}
+.guide.track{transform:none;aspect-ratio:auto;transition:left .14s ease-out,top .14s ease-out,width .14s ease-out,height .14s ease-out,opacity .2s}
+.guide.nocard{opacity:0;box-shadow:none}
 .guide .c{position:absolute;width:44px;height:44px;border:4px solid #fff;transition:border-color .25s}
 .guide .tl{left:0;top:0;border-right:0;border-bottom:0;border-top-left-radius:22px}
 .guide .tr{right:0;top:0;border-left:0;border-bottom:0;border-top-right-radius:22px}
