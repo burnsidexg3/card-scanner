@@ -255,7 +255,7 @@
   <div class="cvalue"><strong id="bTotal">$0.00</strong><span id="bCount" class="muted small">0 cards</span></div>
   <p class="msg dim">Check the list (tap × on any card that was read wrong), then add them all to your collection.</p>
   <div id="bList" class="wantlist"></div>
-  <p id="bEmpty" class="emptynote muted" hidden>No cards yet. Tap “Scan more” and point the camera at each card, then tap “Keep scanning” to add it.</p>
+  <p id="bEmpty" class="emptynote muted" hidden>No cards yet. Tap “Scan more” and hold each card in the box, then tap “Keep scanning” to add it.</p>
   <div class="irow" style="margin-top:16px">
     <button type="button" id="bMore" class="btn outline grow">Scan more</button>
     <button type="button" id="bAdd" class="btn ruby grow">Add all to collection</button>
@@ -323,8 +323,7 @@
 <section id="camera" class="view" hidden aria-label="Card scanner camera">
   <video id="video" playsinline muted autoplay></video>
   <canvas id="freeze" hidden></canvas>
-  <div id="zone" class="guide zone" aria-hidden="true"></div>
-  <div id="guide" class="guide searching nocard">
+  <div id="guide" class="guide searching">
     <i class="c tl"></i><i class="c tr"></i><i class="c bl"></i><i class="c br"></i>
     <i class="sweep"></i>
     <i class="check"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></i>
