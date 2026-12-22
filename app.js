@@ -3,7 +3,7 @@
    Price source: TCGdex (free, no key), with pokemontcg.io as an extra until it shuts down. Everything runs in the browser. */
 
 // The app's version, shown at the bottom of Settings. Keep it equal to VERSION in sw.js (a test checks).
-const APP_VERSION = 'v59';
+const APP_VERSION = 'v60';
 const PTCG = 'https://api.pokemontcg.io/v2';
 const TCGDEX = 'https://api.tcgdex.net/v2/en';
 const PTCG_END = Date.UTC(2027, 2, 1);   // pokemontcg.io stops answering then (it moved to the paid Scrydex)
@@ -1219,6 +1219,7 @@ if (typeof document !== 'undefined') {
     prevLook = g;
     return { edges, diff, sharp: sharpness(g, LK_W, LK_H), glare: glare / cnt, lum: lum / cnt, busy: bn ? busy / bn : 0 };
   }
+  let probeAt = 0, probeMs = 0;
   async function loop() {
     if (!scanning) return;
     try {
@@ -1239,13 +1240,23 @@ if (typeof document !== 'undefined') {
             : keptCard ? (binder.on ? 'Skipped — put the next card in the box' : 'Saved to recent scans — put the next card in the box')
             : lk.glare > 0.12 && cardSeenAt && Date.now() - Math.max(cardSeenAt, startedAt) > 3000 ? 'Glare on the card — tilt it a little'
             : lk.lum < 45 ? ($('#torch').hidden ? 'Too dark — find more light' : 'Too dark — tap the light button') : '';
+          // No need to line the card up exactly: a few times a second, while something sits in the box fairly still and sharp,
+          // check its artwork; when it clearly matches one card, take the picture now (the instant guess shows it at once).
+          const calm = lk.diff < 7 && lk.sharp >= bestSharp * 0.7;
+          if (art && weak.length < 4 && calm && !(binder.on && binder.needEmpty) && !keptCard && Date.now() - probeAt > 450) {
+            probeAt = Date.now();
+            let hit = null; try { hit = instantPick(LIVE_CROPS); } catch (x) {}
+            probeMs = Date.now() - probeAt;
+            if (probeMs > 250) probeAt += probeMs * 2;   // a slow phone: check less often so the camera stays smooth
+            if (hit && scanning) { nearlyN = 0; steadyN = 0; await analyseSnap(false); if (scanning) loopTimer = setTimeout(loop, 90); return; }
+          }
           // A busy or card-coloured background can hide an edge or two: if the card is held still and sharp anyway, take the picture.
           nearlyN = weak.length && weak.length <= 2 && still && sharp ? nearlyN + 1 : 0;
-          if (weak.length && nearlyN >= 3) { nearlyN = 0; steadyN = 0; await analyseSnap(false); }
+          if (weak.length && nearlyN >= 2) { nearlyN = 0; steadyN = 0; await analyseSnap(false); }
           else if (weak.length) {
             steadyN = 0; setGuide('searching');
             if (weak.length === 4) { binder.needEmpty = false; keptCard = null; }   // the last card was taken away
-            const none = weak.length === 4, tip = none ? 'Put a card in the box' : `Line up the ${weak.join(' and ')} edge${weak.length > 1 ? 's' : ''} of the card with the box`;
+            const none = weak.length === 4, tip = none ? 'Put a card in the box' : art ? 'Hold it still — it doesn’t have to fit the box exactly' : `Line up the ${weak.join(' and ')} edge${weak.length > 1 ? 's' : ''} of the card with the box`;
             // A busy surface is the usual reason an edge won't show: after a few seconds, suggest a plain one.
             const busyTip = !none && busyAvg > BUSY_T && Date.now() - startedAt > 4000 ? 'Busy background — a plain, dark surface works best' : '';
             camStatus(none ? 'Line up the card' : 'Almost — fit the card to the box', !none && (light || busyTip) || tip);
@@ -1356,11 +1367,11 @@ if (typeof document !== 'undefined') {
   // qualify), fetch just that card and show it; meanwhile read the number. If the number agrees the match is confirmed;
   // if it points to another card, the result switches to that card. On its own the picture is right ~92% of the time.
   const INSTANT_MIN = 0.72, INSTANT_GAP = 0.06;
-  function instantPick() {
+  function instantPick(crops = LOOSE_CROPS) {
     if (!art) return null;
     const lang = scanLang(); if (lang && lang !== 'en') return null;
     const r = guideInVideo(); if (!r) return null;
-    const top = matchArt(art.idx, describeFrame(r), 6);
+    const top = matchArt(art.idx, describeFrame(r, crops), 6);
     if (!top.length) return null;
     const e = art.meta.cards[top[0].i];
     if (!e || !e[4] || top[0].score < INSTANT_MIN) return null;
@@ -1622,10 +1633,14 @@ if (typeof document !== 'undefined') {
     artLoading = false;
   }
   // The card is described a few times with slightly different crops, because the card never sits exactly in the box.
-  function describeFrame(r) {
+  const FRAME_CROPS = [[1, 0, 0], [0.94, 0, 0], [0.88, 0, 0], [0.94, -0.03, 0], [0.94, 0.03, 0], [0.94, 0, -0.03], [0.94, 0, 0.03]];
+  // For a card held a bit too far away or off-centre (smaller than the box): used by the live check and the instant guess.
+  const LOOSE_CROPS = [[1, 0, 0], [0.92, 0, 0], [0.84, 0, 0], [0.76, 0, 0], [0.68, 0, 0], [0.84, -0.06, 0], [0.84, 0.06, 0], [0.84, 0, -0.06], [0.84, 0, 0.06]];
+  const LIVE_CROPS = [[0.96, 0, 0], [0.84, 0, 0], [0.72, 0, 0]];   // the quick live check: 3 sizes (each crop costs a pass over the index)
+  function describeFrame(r, crops = FRAME_CROPS) {
     const v = SRC(), c = document.createElement('canvas'); c.width = ART_W; c.height = ART_H;
     const ctx = c.getContext('2d', { willReadFrequently: true }), out = [];
-    for (const [z, dx, dy] of [[1, 0, 0], [0.94, 0, 0], [0.88, 0, 0], [0.94, -0.03, 0], [0.94, 0.03, 0], [0.94, 0, -0.03], [0.94, 0, 0.03]]) {
+    for (const [z, dx, dy] of crops) {
       const w = r.w * z, h = r.h * z, sx = r.x + (r.w - w) / 2 + dx * r.w, sy = r.y + (r.h - h) / 2 + dy * r.h;
       ctx.drawImage(v, Math.max(0, sx), Math.max(0, sy), Math.min(srcW(v) - Math.max(0, sx), w), Math.min(srcH(v) - Math.max(0, sy), h), 0, 0, ART_W, ART_H);
       out.push(describeCard(ctx.getImageData(0, 0, ART_W, ART_H).data));
