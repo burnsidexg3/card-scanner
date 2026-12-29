@@ -26,7 +26,7 @@ Scan a Pokémon card with your phone's camera and see its current market price.
 - You can add it to your home screen, and it opens like an app.
 - Four tabs — Home, Explore, Collection and Settings — with the scan button in the middle of the tab bar.
 - Dark by default; choose Light or Auto (follow the phone) in Settings.
-- Home shows your collection value and how it changed since your last price update (tap refresh in Collection), your most valuable card and recent scans. Once you have cards, the value leads and the welcome turns into a compact scan bar; Home also shows wish-list cards that got cheaper (with how much), the set you're closest to finishing, and a reminder to back up once you have 5+ cards and no backup.
+- Home shows your collection value and how it changed since your last price update (tap refresh in Collection), your most valuable card and recent scans. The big Scan button always comes first; below it Home also shows wish-list cards that got cheaper (with how much), the set you're closest to finishing, and a reminder to back up once you have 5+ cards and no backup.
 - The price page shows which way the price is heading (“▲ 4.7% this week”) right under the big price, and each saved card in Collection shows its change since the last price update.
 - The scan log lives in Settings → Troubleshooting.
 

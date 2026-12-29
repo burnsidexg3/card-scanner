@@ -3,7 +3,7 @@
    Price source: TCGdex (free, no key), with pokemontcg.io as an extra until it shuts down. Everything runs in the browser. */
 
 // The app's version, shown at the bottom of Settings. Keep it equal to VERSION in sw.js (a test checks).
-const APP_VERSION = 'v64';
+const APP_VERSION = 'v65';
 const PTCG = 'https://api.pokemontcg.io/v2';
 const TCGDEX = 'https://api.tcgdex.net/v2/en';
 const PTCG_END = Date.UTC(2027, 2, 1);   // pokemontcg.io stops answering then (it moved to the paid Scrydex)
@@ -2423,13 +2423,13 @@ if (typeof document !== 'undefined') {
       $('#hWantsNote').textContent = [...byCur].map(([c, v]) => money(v, c)).join(' + ') + ' cheaper than when you added ' + (drops.length === 1 ? 'it' : 'them') + ' · tap to see';
     }
 
-    // Once there are cards, your collection leads and the big welcome turns into a compact scan bar.
-    const has = n > 0, home = $('#home'), hero = $('#hero'), val = $('#hValue');
-    home.classList.toggle('hascards', has); hero.classList.toggle('compact', has);
-    val.hidden = !has && !wants.length;   // a $0.00 tile says nothing on day one: the welcome and scan button lead
+    // Scanning is the main thing, so the scan hero always comes first; once there are cards it speaks to a returning collector.
+    const has = n > 0, val = $('#hValue');
+    $('#home').classList.toggle('hascards', has); $('#hero').classList.toggle('returning', has);
     $('#heroTitle').textContent = has ? 'Scan your next card' : 'What’s your card worth?';
-    if (has) { home.insertBefore(val, hero); home.insertBefore($('#hWants'), hero); }
-    else { hero.after(val); val.after($('#hWants')); }
+    $('#heroSub').textContent = has ? 'Hold it up to the camera and see today’s price in seconds.'
+      : 'Point your camera at any card, in English, Japanese or 7 other languages. We read it and pull today’s prices.';
+    val.hidden = !has && !wants.length;   // a $0.00 tile says nothing on day one
     paintHomeSet(); paintHomeBackup();
 
     const bn = binder.items.length;
