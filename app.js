@@ -3,7 +3,7 @@
    Price source: TCGdex (free, no key), with pokemontcg.io as an extra until it shuts down. Everything runs in the browser. */
 
 // The app's version, shown at the bottom of Settings. Keep it equal to VERSION in sw.js (a test checks).
-const APP_VERSION = 'v63';
+const APP_VERSION = 'v64';
 const PTCG = 'https://api.pokemontcg.io/v2';
 const TCGDEX = 'https://api.tcgdex.net/v2/en';
 const PTCG_END = Date.UTC(2027, 2, 1);   // pokemontcg.io stops answering then (it moved to the paid Scrydex)
@@ -834,7 +834,7 @@ if (typeof document !== 'undefined') {
         if (b.dataset.tab === (SUBPAGES[view] || view)) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
       });
       if (view === 'home') renderHome();
-      if (view === 'collection') renderCol();
+      if (view === 'collection') { renderCol(); paintHomeSet().then(setsNote).catch(() => {}); }
       if (view === 'recents') renderRecents();
       if (view === 'settings') { renderLog(); paintBackup(); }
       if (view === 'sets') renderSets();
@@ -1351,8 +1351,8 @@ if (typeof document !== 'undefined') {
     const r0 = guideInVideo();
     let flat = null;
     try { flat = r0 ? deskewSnap(orig, r0) : null; } catch (e) { console.warn(e); }
-    if (!art && !manual) loadArt();
     snapShow = orig;
+    if (!art) await waitArt(manual ? 2500 : 4000);   // the picture check makes number reads safe and rescues cards whose text can't be read
     rec = { t: t0, tWait: startedAt ? t0 - startedAt : null, live: liveBest ? `${liveBest.name} ${liveBest.score.toFixed(2)} (gap ${liveBest.gap.toFixed(2)})` : '', probeMs, deskew: !!flat, th: r0 ? thumb(orig, Math.max(0, r0.x), Math.max(0, r0.y), r0.w, r0.h, 110) : '', fl: flat ? thumb(flat.canvas, 0, 0, flat.canvas.width, flat.canvas.height, 110) : '' };
     scanLog.unshift(rec); lastRec = rec;
     let ok = false;
@@ -1623,6 +1623,13 @@ if (typeof document !== 'undefined') {
     } catch (e) { return false; }
     if (rec) rec.words = words;
     cards = rankByName(cards, words).slice(0, 6);
+    // A name-only search only knows each card's name and number: fetch the full cards so the choices show their set,
+    // picture and price (and look-alike entries from different sets can be told apart).
+    if (cards.some(c => c.partial)) {
+      const lang = scanLang(), full = await Promise.all(cards.map(c => c.partial && c.refs[0] && c.refs[0].src === 'tcgdex'
+        ? getJSON(`${tcgBase(lang)}/cards/${encodeURIComponent(c.refs[0].id)}`, 8000).then(x => x ? fromTcgdex(x, lang || 'en') : c).catch(() => c) : c));
+      cards = full.filter(Boolean).filter((c, i, all) => all.findIndex(d => d.refs[0].id === c.refs[0].id) === i);
+    }
     if (!scanning || !cards.length) return false;
     // A misread name (shaky hands) can match some other card: when the artwork can judge, keep only cards it agrees with,
     // and don't offer cards it can't check (other languages) when it clearly recognises the card as something else.
@@ -1636,8 +1643,22 @@ if (typeof document !== 'undefined') {
   }
   // ---- Picture matching: compare the camera picture with the index of every card's artwork ----
   let art = null, artLoading = false, artVotes = [], artTryAt = 0;
-  async function loadArt() {
-    if (art || artLoading) return; artLoading = true;
+  let artPromise = null;
+  // Wait (at most `ms`) for the artwork index, so a quick first snapshot isn't judged without the picture check.
+  async function waitArt(ms) {
+    if (art) return true;
+    loadArt();
+    if (!artPromise) return false;
+    await Promise.race([artPromise, new Promise(r => setTimeout(r, ms))]);
+    return !!art;
+  }
+  function loadArt() {
+    if (art) return Promise.resolve();
+    if (artLoading && artPromise) return artPromise;
+    artLoading = true;
+    return (artPromise = loadArtNow());
+  }
+  async function loadArtNow() {
     try {
       const meta = await (await fetch('data/art/meta.json', { cache: 'no-cache' })).json();
       const bin = await (await fetch('data/art/index.bin?v=' + meta.v)).arrayBuffer();
@@ -1690,6 +1711,8 @@ if (typeof document !== 'undefined') {
     let words = [];
     try { words = await readName(r); } catch (e) {}
     if (rec) rec.words = words;
+    // A name that fits none of the look-alikes was misread (glare, foil, a busy card): ignore it rather than let it block a clear picture match.
+    if (words.length && !top.some(x => nameScore(art.meta.cards[x.i][1], words) >= 0.6)) { if (rec) rec.words = words.concat('(ignored)'); words = []; }
     const ni = res && res.ni && res.ni.num ? res.ni : null;
     const ranked = top.map(x => {
       const e = art.meta.cards[x.i], ns = words.length ? nameScore(e[1], words) : 0;
@@ -1700,6 +1723,7 @@ if (typeof document !== 'undefined') {
     if (rec) rec.art = ranked.slice(0, 3).map(x => `${x.e[1]} ${x.art.toFixed(2)}`);
     if (evidence ? (best.ns < 0.6 && !(ni && bareNumber(best.e[2]) === bareNumber(ni.num)) && best.art < 0.7) : best.art < 0.5) return false;
     const pool = ranked.filter(x => x.total >= best.total - (evidence ? 0.12 : 0.04) && (!words.length || x.ns >= 0.6 || x.art >= 0.8)).slice(0, 4);
+    if (!pool.length) return false;
     camStatus('Matching…', pool[0].e[1]);
     let cards = [];
     for (const { e } of pool) {
@@ -1752,6 +1776,20 @@ if (typeof document !== 'undefined') {
     let how = force ? 'Matched' : 'Matched by number';
     const gr = art && guideInVideo(), ok = gr ? artConfirm(cards, matchArt(art.idx, describeFrame(gr), ART_CONFIRM_N), art.byId, art.byKey) : null;
     if (rec) rec.chk = ok === null ? 'not in picture index' : ok.length ? 'picture agrees' : 'picture disagrees';
+    if (ok === null && art && gr && cards.length) {
+      // The picture index can't check these cards (energy cards, some promos). Don't take the number on trust: if the name
+      // disagrees, or the picture clearly looks like some other card and the name doesn't back the number up, look again.
+      const top = matchArt(art.idx, describeFrame(gr), 3);
+      let w = words; if (!w.length) { try { w = await readName(r); } catch (e) {} }
+      const nameOn = w.length && cards.some(c => nameScore(c.name, w) >= 0.6), nameOff = w.length && !nameOn;
+      const artOff = top.length && top[0].score >= 0.65;
+      if (rec) { rec.art = top.map(x => `${art.meta.cards[x.i][1]} ${x.score.toFixed(2)}`); if (w.length) rec.words = w; }
+      if (nameOff || (artOff && !nameOn)) {
+        if (rec) rec.chk = 'not in picture index — ' + (nameOff ? 'name disagrees' : 'looks like another card');
+        camStatus('That number matched a card that looks different', 'Checking the picture instead…'); tried.delete(label); return false;
+      }
+      if (nameOn) cards = matchName(cards, w);
+    }
     if (ok && ok.length) { cards = ok; how = 'Matched by number and picture'; }
     else if (ok ? (single || mode === true) && seen < 2 : single && !force) {
       // One read that the picture doesn't back up: wait for the same number again (or let the artwork and name decide).
@@ -1848,6 +1886,8 @@ if (typeof document !== 'undefined') {
     $('#fNot').textContent = dup ? 'No, skip it' : 'Not this card? Scan again';
     $('#fNextText').textContent = dup ? 'Yes, add it' : binder.on ? 'Keep scanning' : 'Scan another';
     camMode(true);
+    const mp = $('#matchPill'); mp.classList.remove('landed'); void mp.offsetWidth; mp.classList.add('landed');
+    try { if (navigator.vibrate) navigator.vibrate(dup ? [30, 60, 30] : 35); } catch (e) {}
     setTimeout(() => $('#fSee').focus({ preventScroll: true }), 50);
   }
   function resumeScan() {
@@ -2077,6 +2117,8 @@ if (typeof document !== 'undefined') {
         : 'Use the links below to find this card for sale.';
     }
 
+    const rv = $('#rVal'); if (rv.textContent && rv.textContent !== '—' && rv.dataset.shown !== rv.textContent) { rv.dataset.shown = rv.textContent; rv.classList.remove('pop'); void rv.offsetWidth; rv.classList.add('pop'); }
+
     // Several printings: ask which one they have, with each one's price, since the price can differ a lot between them.
     $('#rVariants').innerHTML = opts.length > 1 ? opts.map(x => {
       const pr = eu ? (x.trend || x.avg) : x.best;
@@ -2143,6 +2185,7 @@ if (typeof document !== 'undefined') {
   async function loadHist(c) {
     const ref = (c.refs || []).find(r => r.src === 'tcgdex' && (!r.lang || r.lang === 'en'));
     const el = $('#rHist');
+    $('#rTrend').hidden = true;
     if (!ref) { el.hidden = true; histFor = ''; return; }
     const region = useCm(c) ? 'eu' : 'us', key = ref.id + '|' + region;
     histFor = key;
@@ -2151,6 +2194,7 @@ if (typeof document !== 'undefined') {
     const all = histSeries(h, ref.id, region);
     if (!all.length) { el.hidden = true; return; }
     el.hidden = false;
+    paintTrend(histChange(histSeries(h, ref.id, region, 7)) || histChange(all));
     const cur = region === 'eu' ? 'EUR' : 'USD';
     document.querySelectorAll('#rHistRange button').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.d === histDays)));
     const pts = histSeries(h, ref.id, region, histDays), ch = histChange(pts);
@@ -2159,6 +2203,18 @@ if (typeof document !== 'undefined') {
     $('#rHistNote').innerHTML = ch
       ? `<span class="${ch.diff >= 0 ? 'up' : 'down'}">${ch.diff >= 0 ? '▲' : '▼'} ${esc(money(Math.abs(ch.diff), cur))} (${Math.abs(ch.pct)}%)</span> since ${esc(since(ch.since))}`
       : `Cardside started tracking this card’s price on ${esc(since(all[0].date))}: ${esc(money(all[all.length - 1].price, cur))}. The chart fills in day by day.`;
+  }
+  // The price's direction, right under the big number: "▲ 3.1% this week".
+  function paintTrend(ch) {
+    const t = $('#rTrend');
+    if (!ch) { t.hidden = true; return; }
+    const flat = Math.abs(ch.pct) < 0.5, up = ch.diff >= 0;
+    t.className = 'trend' + (flat ? ' flat' : up ? '' : ' down');
+    const when = new Date(ch.since + 'T12:00:00Z').toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+    // Percent only: the history follows the card's main printing, which may not be the one picked above.
+    const span = Math.round((Date.now() - Date.parse(ch.since + 'T12:00:00Z')) / 864e5), label = span >= 6 && span <= 8 ? 'this week' : 'since ' + when;
+    t.textContent = flat ? `Steady ${label}` : `${up ? '▲' : '▼'} ${Math.abs(ch.pct)}% ${label}`;
+    t.hidden = false;
   }
   $('#rHistRange').addEventListener('click', e => {
     const b = e.target.closest('button[data-d]'); if (!b || !current) return;
@@ -2295,11 +2351,22 @@ if (typeof document !== 'undefined') {
   let cFilter = 'all', cSort = 'value';
   const SORTS = { value: 'Value ↓', recent: 'Recent', name: 'A–Z' };
 
+  // "▲ 4%" on a saved card: its price change since the last price update.
+  function tileChange(x) {
+    if (!num(x.prevPrice) || !num(x.price)) return '';
+    const pct = (x.price - x.prevPrice) / x.prevPrice * 100;
+    if (Math.abs(pct) < 0.5) return '';
+    return `<span class="tch${pct < 0 ? ' down' : ''}">${pct < 0 ? '▼' : '▲'} ${Math.abs(pct) >= 10 ? Math.round(Math.abs(pct)) : Math.abs(pct).toFixed(1)}%</span>`;
+  }
   function renderCol() {
     const cur = mainCur(), other = cur === 'USD' ? 'EUR' : 'USD', n = cardCount();
     $('#cTotal').textContent = moneyZ(sumCur(cur), cur);
     const latest = col.map(x => x.checked).filter(Boolean).sort().pop();
     $('#cCount').textContent = `${n} ${n === 1 ? 'card' : 'cards'}` + (sumCur(other) ? ` · plus ${money(sumCur(other), other)}` : '') + (latest ? ` · updated ${shortDate(latest)}` : '');
+    const withPrev = col.filter(x => x.currency === cur && num(x.prevPrice) && num(x.price));
+    const delta = withPrev.reduce((t, x) => t + (x.price - x.prevPrice) * COND[condOf(x)] * qtyOf(x), 0), cd = $('#cDelta');
+    cd.hidden = !withPrev.length || Math.abs(delta) < 0.005;
+    if (!cd.hidden) { cd.className = 'delta' + (delta < 0 ? ' down' : ''); cd.textContent = `${delta < 0 ? '▼' : '▲'} ${money(Math.abs(delta), cur)}`; }
     document.querySelectorAll('#cFilter button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.f === cFilter)));
     $('#cSort').textContent = SORTS[cSort];
     const keep = {
@@ -2317,7 +2384,7 @@ if (typeof document !== 'undefined') {
         <span class="art">${img(thumbOf(x))}<span class="badge cond">${esc(condOf(x))}</span>${q > 1 ? `<span class="badge qty">×${q}</span>` : ''}${x.graded ? `<span class="badge grade">${esc(x.graded)}</span>` : ''}</span>
         <span class="tn">${esc(x.name)}</span>
         <span class="tm">${esc([x.set, x.number].filter(Boolean).join(' · '))}</span>
-        <span class="tv">${esc(money(condValue(x), x.currency))}</span></button>`;
+        <span class="tv">${esc(money(condValue(x), x.currency))}${tileChange(x)}</span></button>`;
     }).join('');
   }
 
@@ -2350,7 +2417,20 @@ if (typeof document !== 'undefined') {
     // Wish-list cards that got cheaper since they were added (prices are checked once a day, and when the list is opened).
     const drops = wants.filter(w => (wantChange(w) || 0) < -0.005);
     $('#hWants').hidden = !drops.length;
-    if (drops.length) $('#hWantsName').textContent = drops.length === 1 ? `${drops[0].name} got cheaper` : `${drops.length} cards got cheaper`;
+    if (drops.length) {
+      $('#hWantsName').textContent = drops.length === 1 ? `${drops[0].name} got cheaper` : `${drops.length} wish-list cards got cheaper`;
+      const byCur = drops.reduce((m, w) => m.set(w.currency, (m.get(w.currency) || 0) - wantChange(w)), new Map());
+      $('#hWantsNote').textContent = [...byCur].map(([c, v]) => money(v, c)).join(' + ') + ' cheaper than when you added ' + (drops.length === 1 ? 'it' : 'them') + ' · tap to see';
+    }
+
+    // Once there are cards, your collection leads and the big welcome turns into a compact scan bar.
+    const has = n > 0, home = $('#home'), hero = $('#hero'), val = $('#hValue');
+    home.classList.toggle('hascards', has); hero.classList.toggle('compact', has);
+    val.hidden = !has && !wants.length;   // a $0.00 tile says nothing on day one: the welcome and scan button lead
+    $('#heroTitle').textContent = has ? 'Scan your next card' : 'What’s your card worth?';
+    if (has) { home.insertBefore(val, hero); home.insertBefore($('#hWants'), hero); }
+    else { hero.after(val); val.after($('#hWants')); }
+    paintHomeSet(); paintHomeBackup();
 
     const bn = binder.items.length;
     $('#hStack .mlabel').textContent = bn ? `${bn} ${bn === 1 ? 'card' : 'cards'} waiting in your stack · tap to see` : 'Binder mode: scan card after card, see the total';
@@ -2358,6 +2438,42 @@ if (typeof document !== 'undefined') {
     $('#hRecentWrap').hidden = !recent.length;
     $('#hRecent').innerHTML = recent.slice(0, 10).map((x, i) => `<button type="button" class="rcard" data-r="${i}">${img(x.thumb || x.image, '')}<b>${esc(x.name)}</b><span>${esc(x.price != null ? money(x.price, x.currency) : x.setName)}</span></button>`).join('');
   }
+  // Home: the set you're closest to finishing (needs the set list, so it fills in a moment later).
+  let homeSetTok = 0;
+  async function paintHomeSet() {
+    const tok = ++homeSetTok, el = $('#hSet');
+    if (!col.length) { el.hidden = true; return; }
+    let names, sizes;
+    try { sizes = await tcgdexSets(); names = await setNames(); } catch (e) { return; }
+    if (tok !== homeSetTok) return;
+    const rows = [...ownedBySet(col, names)].map(([id, o]) => { const st = sizes.get(id) || {}, total = st.total || st.official || 0; return { id, name: names.get(id) || id, have: Math.min(o.keys.size, total), total }; })
+      .filter(r => r.total).sort((a, b) => b.have / b.total - a.have / a.total || b.have - a.have);
+    const r = rows[0]; el.hidden = !r; if (!r) return;
+    const pct = Math.round(r.have / r.total * 100);
+    el.dataset.set = r.id;
+    $('#hSetName').textContent = r.name;
+    $('#hSetNote').textContent = `${r.have} of ${r.total} · ${r.total - r.have} to go` + (rows.length > 1 ? ` · ${rows.length} sets started` : '');
+    $('#hSetPct').textContent = pct + '%';
+    $('#hSetRing .rfill').setAttribute('stroke-dasharray', `${Math.max(2, pct)} 100`);
+  }
+  // Home: until there's a backup, a nudge once the collection is worth keeping safe.
+  const NUDGE_KEY = 'card-scanner-backup-nudge';
+  function paintHomeBackup() {
+    let done = false; try { done = !!localStorage.getItem(NUDGE_KEY); } catch (e) {}
+    let code = null; try { code = bk.code; } catch (e) { return; }   // bk is set up further down; Home can paint before that
+    const n = cardCount(), el = $('#hBackup');
+    el.hidden = !(n >= 5 && !code && !done);
+    if (!el.hidden) $('#hBackupNote').textContent = `Your ${n} cards live only on this phone. Back them up in 1 tap`;
+  }
+  const backupDone = () => { try { localStorage.setItem(NUDGE_KEY, String(Date.now())); } catch (e) {} };
+  $('#hSet').addEventListener('click', e => { const id = e.currentTarget.dataset.set; if (id) openSetView(id, 'sets'); else show('sets'); });
+  $('#hBackup').addEventListener('click', () => {
+    show('settings');
+    const g = ($('#codeBackup') && !$('#codeBackup').hidden ? $('#codeBackup') : $('#exportCol')) || null;
+    const box = g && g.closest('.list, .group'); if (!box) return;
+    setTimeout(() => { box.scrollIntoView({ behavior: 'smooth', block: 'center' }); box.classList.remove('flash'); void box.offsetWidth; box.classList.add('flash'); }, 120);
+  });
+
   function renderRecents() {
     $('#recEmpty').hidden = recent.length > 0;
     $('#recGrid').innerHTML = recent.map((x, i) => `<button type="button" class="tilecard" data-r="${i}" aria-label="${esc(x.name)}">
@@ -2581,7 +2697,10 @@ if (typeof document !== 'undefined') {
   }
   function setsNote() {
     const n = wants.length;
-    $('#wantsNote').textContent = n ? `${n} ${n === 1 ? 'card' : 'cards'}` : 'Cards you’re after';
+    const cheaper = wants.filter(w => (wantChange(w) || 0) < -0.005).length;
+    $('#wantsNote').textContent = n ? `${n} ${n === 1 ? 'card' : 'cards'}` + (cheaper ? ` · ${cheaper} cheaper` : '') : 'Cards you’re after';
+    const hs = $('#hSet');
+    $('#setsNote').textContent = hs && !hs.hidden && $('#hSetName').textContent ? `${$('#hSetName').textContent}: ${$('#hSetPct').textContent}` : 'See what you’re missing';
   }
 
   // One set: every card in it, owned ones marked, missing ones with a heart to add them to the wish list.
@@ -2867,6 +2986,7 @@ if (typeof document !== 'undefined') {
   });
 
   $('#exportCol').addEventListener('click', async () => {
+    backupDone();
     const text = JSON.stringify(col);
     try { await navigator.clipboard.writeText(text); toast('Backup copied. Paste it into a note to keep it safe.'); }
     catch (e) { window.prompt('Copy this backup text:', text); }
@@ -2956,7 +3076,7 @@ if (typeof document !== 'undefined') {
   window.addEventListener('load', () => setTimeout(autoBackup, 8000));
   $('#codeBackup').addEventListener('click', async e => {
     const b = e.currentTarget; b.disabled = true;
-    try { await backupNow(false); } catch (err) { toast('Couldn’t back up. Check your connection and try again.'); }
+    try { await backupNow(false); backupDone(); } catch (err) { toast('Couldn’t back up. Check your connection and try again.'); }
     finally { b.disabled = false; }
   });
   $('#codeRestore').addEventListener('click', async () => {

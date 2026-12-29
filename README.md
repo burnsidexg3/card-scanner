@@ -26,7 +26,9 @@ Scan a Pokémon card with your phone's camera and see its current market price.
 - You can add it to your home screen, and it opens like an app.
 - Four tabs — Home, Explore, Collection and Settings — with the scan button in the middle of the tab bar.
 - Dark by default; choose Light or Auto (follow the phone) in Settings.
-- Home shows your collection value and how it changed since your last price update (tap refresh in Collection), your most valuable card and recent scans.
+- Home shows your collection value and how it changed since your last price update (tap refresh in Collection), your most valuable card and recent scans. Once you have cards, the value leads and the welcome turns into a compact scan bar; Home also shows wish-list cards that got cheaper (with how much), the set you're closest to finishing, and a reminder to back up once you have 5+ cards and no backup.
+- The price page shows which way the price is heading (“▲ 4.7% this week”) right under the big price, and each saved card in Collection shows its change since the last price update.
+- The scan log lives in Settings → Troubleshooting.
 
 The app is a plain static website with no account. A few optional extras run in a small Cloudflare Worker (in `worker/`, config in `wrangler.jsonc`, free tier):
 
@@ -58,7 +60,7 @@ Allow camera access the first time you scan.
 ## Scanning tips
 - Use good, even light. Tilt the card slightly if there's glare, or turn on the flashlight button (Android Chrome).
 - Fill the guide box with the card. The small number at the bottom (like `199/165`) has to be sharp.
-- Every number read is checked against the card's artwork, so a blurry misread can't pick the wrong card. If the artwork agrees, one read is enough; otherwise it waits for a second matching read. The camera also tells you when there's glare or it's too dark, and on a busy or card-coloured background it takes the picture once the card is held still, even if an edge can't be seen.
+- Every number read is checked against the card's artwork, so a blurry misread can't pick the wrong card. Cards the artwork can't check (energy cards, some promos) are checked against the name instead. A name that's clearly misread (glare, foil) is ignored rather than allowed to block a clear picture match, and a scan waits a few seconds for the picture index if it's still loading. If the artwork agrees, one read is enough; otherwise it waits for a second matching read. The camera also tells you when there's glare or it's too dark, and on a busy or card-coloured background it takes the picture once the card is held still, even if an edge can't be seen.
 - Tap **Read now** if the live scan is slow to pick up a card. It tries every reading method on the current picture. Add `?debug` to the address to see what the camera is reading.
 - Dark, light and shiny cards: the camera tries several ways of reading the number, including looking for it anywhere in the box.
 - Graded slabs (PSA, BGS, CGC, SGC): fit the slab in the box. The camera reads the label for the grade, number and name, and the result notes that prices shown are for ungraded cards.

@@ -35,16 +35,16 @@
     <button type="button" id="regionChip" class="chip"><i class="dot" aria-hidden="true"></i><span id="regionChipText">US · $</span></button>
   </header>
 
-  <section class="scanhero">
+  <section class="scanhero" id="hero">
     <div class="heroart" aria-hidden="true">
       <span class="hcard"><i></i><b></b><b></b></span>
       <i class="hc tl"></i><i class="hc tr"></i><i class="hc bl"></i><i class="hc br"></i>
       <i class="hline"></i>
     </div>
     <div class="herotext">
-      <p class="freeline">Free · No sign-up · Nothing to install</p>
-      <h1>What’s your card worth?</h1>
-      <p>Point your camera at any card, in English, Japanese or 7 other languages. We read it and pull today’s prices.</p>
+      <p class="freeline">Free · No sign-up</p>
+      <h1 id="heroTitle">What’s your card worth?</h1>
+      <p class="herosub">Point your camera at any card, in English, Japanese or 7 other languages. We read it and pull today’s prices.</p>
     </div>
     <div class="herobtns">
       <button type="button" id="heroScan" class="herobtn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M7 12h10"/></svg>Scan a card</button>
@@ -61,6 +61,12 @@
     <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
   </button>
 
+  <button type="button" id="hWants" class="minitile wide10 dealtile" hidden>
+    <span class="miniicon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7l6 6 4-4 8 8M21 11v6h-6"/></svg></span>
+    <span class="mtext"><span class="mname" id="hWantsName"></span><span class="mlabel" id="hWantsNote">On your wish list · tap to see</span></span>
+    <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
+  </button>
+
   <section class="duo">
     <button type="button" id="hTop" class="minitile" hidden>
       <img id="hTopImg" class="minithumb" alt="">
@@ -68,18 +74,25 @@
     </button>
     <button type="button" id="hTop10" class="minitile">
       <span class="miniicon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V9M10 19V5M16 19v-7M22 19H2"/></svg></span>
-      <span class="mtext"><span class="mname">Top 10 in a set</span><span class="mlabel">Chase cards</span></span>
+      <span class="mtext"><span class="mname">Top 10 cards</span><span class="mlabel">The chase cards in any set</span></span>
     </button>
   </section>
+
+  <button type="button" id="hSet" class="minitile wide10 settile" hidden>
+    <span class="ring" id="hSetRing" aria-hidden="true"><svg viewBox="0 0 36 36"><circle cx="18" cy="18" r="15.5"/><circle class="rfill" cx="18" cy="18" r="15.5" pathLength="100" stroke-dasharray="0 100"/></svg><b id="hSetPct"></b></span>
+    <span class="mtext"><span class="mlabel">Closest to complete</span><span class="mname" id="hSetName"></span><span class="mlabel" id="hSetNote"></span></span>
+    <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
+  </button>
+
+  <button type="button" id="hBackup" class="minitile wide10 backuptile" hidden>
+    <span class="miniicon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6z"/><path d="M8.5 12l2.5 2.5 4.5-5"/></svg></span>
+    <span class="mtext"><span class="mname">Keep your collection safe</span><span class="mlabel" id="hBackupNote">It lives only on this phone. Make a backup in 1 tap</span></span>
+    <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
+  </button>
 
   <button type="button" id="hStack" class="minitile wide10 stacktile">
     <span class="miniicon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="3" width="12" height="15" rx="2"/><path d="M4 7v11a3 3 0 0 0 3 3h9"/></svg></span>
     <span class="mtext"><span class="mname">Scan a stack</span><span class="mlabel">Binder mode: scan card after card, see the total</span></span>
-  </button>
-
-  <button type="button" id="hWants" class="minitile wide10" hidden>
-    <span class="miniicon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/></svg></span>
-    <span class="mtext"><span class="mname" id="hWantsName"></span><span class="mlabel">On your wish list · tap to see</span></span>
   </button>
 
   <section class="recent" id="hRecentWrap" hidden>
@@ -95,7 +108,7 @@
   <h1 class="ptitle">Explore</h1>
   <form id="searchForm" class="searchbar" role="search">
     <label class="sfield"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
-      <input id="qName" type="search" placeholder="Name or number, e.g. Pikachu 58/102" autocomplete="off" aria-label="Card name or number" required></label>
+      <input id="qName" type="search" placeholder="Pikachu or 58/102" autocomplete="off" aria-label="Card name or number" required></label>
     <label class="pillsel"><span class="sr">Language</span>
       <select id="qLang" aria-label="Language"><option value="">Auto</option><option value="en">English</option><option value="ja">Japanese</option><option value="fr">French</option><option value="de">German</option><option value="es">Spanish</option><option value="it">Italian</option><option value="pt-br">Portuguese</option><option value="ko">Korean</option><option value="zh-tw">Chinese</option></select></label>
     <button type="submit" class="iconbtn searchgo" aria-label="Search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg></button>
@@ -165,10 +178,10 @@
     <div class="iconrow">
       <button type="button" id="refreshAll" class="iconbtn" aria-label="Update all prices"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></svg></button>
       <button type="button" id="shareCol" class="iconbtn" aria-label="Share your collection"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 8l5-5 5 5M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/></svg></button>
-      <button type="button" id="csvCol" class="iconbtn" aria-label="Export as a spreadsheet (CSV)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4M7 9l5-5 5 5M5 15v4a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-4"/></svg></button>
+      <button type="button" id="csvCol" class="iconbtn" aria-label="Download as a spreadsheet (CSV)"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4" width="17" height="16" rx="2"/><path d="M3.5 9.5h17M3.5 14.5h17M9.5 9.5V20"/></svg></button>
     </div>
   </div>
-  <div class="cvalue"><strong id="cTotal">$0.00</strong><span id="cCount" class="muted small">0 cards</span></div>
+  <div class="cvalue"><strong id="cTotal">$0.00</strong><span id="cDelta" class="delta" hidden></span><span id="cCount" class="muted small">0 cards</span></div>
   <div class="colnav">
     <button type="button" id="openSets" class="minitile"><span class="mtext"><span class="mname">Set progress</span><span class="mlabel" id="setsNote">See what you’re missing</span></span></button>
     <button type="button" id="openWants" class="minitile"><span class="mtext"><span class="mname">Wish list</span><span class="mlabel" id="wantsNote">Cards you’re after</span></span></button>
@@ -295,12 +308,15 @@
     </div>
   </section>
   <section class="group">
-    <h2 class="glabel">Scan log</h2>
+    <h2 class="glabel">Troubleshooting</h2>
+    <details class="panel trouble" id="troubleBox">
+      <summary>Scan log<span class="dim small">For when a card won’t scan</span></summary>
     <p class="dim small">The last 10 scans: the picture it took (left), the straightened card (right), and what was read. Handy when a card won’t scan.</p>
     <div id="scanLog"></div>
     <p id="scanLogEmpty" class="dim small">No scans yet.</p>
     <button type="button" id="copyLog" class="row">Copy scan log</button>
     <button type="button" id="clearLog" class="row">Clear scan log</button>
+    </details>
   </section>
   <section class="group">
     <h2 class="glabel">About</h2>
@@ -385,6 +401,7 @@
     <section class="panel pricepanel">
       <div class="plabel"><span id="rSpin" class="spin" aria-hidden="true" hidden></span><span id="rValLabel">Checking prices…</span></div>
       <strong id="rVal"></strong>
+      <span id="rTrend" class="trend" hidden></span>
       <div id="rBarWrap" hidden>
         <div class="rangebar"><i id="rBarFill"></i><i id="rBarDot"></i></div>
         <div class="rangelabels"><span id="rLow"></span><span id="rMid"></span><span id="rHigh"></span></div>
