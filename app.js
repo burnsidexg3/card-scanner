@@ -3,7 +3,7 @@
    Price source: TCGdex (free, no key), with pokemontcg.io as an extra until it shuts down. Everything runs in the browser. */
 
 // The app's version, shown at the bottom of Settings. Keep it equal to VERSION in sw.js (a test checks).
-const APP_VERSION = 'v65';
+const APP_VERSION = 'v66';
 const PTCG = 'https://api.pokemontcg.io/v2';
 const TCGDEX = 'https://api.tcgdex.net/v2/en';
 const PTCG_END = Date.UTC(2027, 2, 1);   // pokemontcg.io stops answering then (it moved to the paid Scrydex)
@@ -822,8 +822,13 @@ if (typeof document !== 'undefined') {
   }
   const TABS = ['home', 'explore', 'collection', 'settings'];
   const SUBPAGES = { recents: 'home', top10: 'explore', sets: 'collection', setview: 'collection', wants: 'collection', binder: 'collection', allsets: 'explore' };   // pages opened from a tab; the tab bar stays and highlights their parent
-  let lastTab = 'home';
+  let lastTab = 'home', curView = 'home', scrollMem = null;
   function show(view) {
+    // Opening a card from a list remembers where you were, so Back lands on the same spot instead of the top.
+    const from = curView, fromEl = $('#' + from);
+    if ((view === 'result' || view === 'camera') && from !== 'result' && from !== 'camera' && fromEl)
+      scrollMem = { view: from, y: window.scrollY, inner: fromEl.scrollTop };
+    curView = view;
     if (view !== 'result' && typeof nudgeHide === 'function') try { nudgeHide(); } catch (e) {}
     for (const v of [...TABS, ...Object.keys(SUBPAGES), 'camera', 'result']) $('#' + v).hidden = v !== view;
     const isTab = TABS.includes(view) || view in SUBPAGES;
@@ -846,6 +851,11 @@ if (typeof document !== 'undefined') {
     window.scrollTo(0, 0);
     document.querySelectorAll('.tabview').forEach(v => { v.scrollTop = 0; });
     $('#result').scrollTop = 0;
+    if (scrollMem && scrollMem.view === view && (from === 'result' || from === 'camera')) {
+      const m = scrollMem, el = $('#' + view), put = () => { if (curView !== view) return; window.scrollTo(0, m.y); if (el) el.scrollTop = m.inner; };
+      put(); requestAnimationFrame(put); setTimeout(put, 250);   // again once the list and its pictures have laid out
+    }
+    if (view !== 'result' && view !== 'camera') scrollMem = null;
   }
   const shortDate = d => { const t = d ? new Date(String(d).slice(0, 10) + 'T12:00:00') : null; return t && !isNaN(t) ? t.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : ''; };
 

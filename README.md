@@ -29,6 +29,7 @@ Scan a Pokémon card with your phone's camera and see its current market price.
 - Home shows your collection value and how it changed since your last price update (tap refresh in Collection), your most valuable card and recent scans. The big Scan button always comes first; below it Home also shows wish-list cards that got cheaper (with how much), the set you're closest to finishing, and a reminder to back up once you have 5+ cards and no backup.
 - The price page shows which way the price is heading (“▲ 4.7% this week”) right under the big price, and each saved card in Collection shows its change since the last price update.
 - The scan log lives in Settings → Troubleshooting.
+- Going back from a card returns you to the same spot in the list you opened it from (a set, Top 10, your collection, the wish list).
 
 The app is a plain static website with no account. A few optional extras run in a small Cloudflare Worker (in `worker/`, config in `wrangler.jsonc`, free tier):
 
